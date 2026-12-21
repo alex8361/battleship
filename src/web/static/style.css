@@ -514,3 +514,20 @@ body.screen-shake { animation: screen-shake .55s linear; }
   15% { transform: translateY(-6vh) scale(1.2); opacity: 1; }
   100% { transform: translateY(-52vh) scale(1); opacity: 0; }
 }
+
+/* shop side button + overlay (in game) */
+.shop-side-btn { position: fixed; right: 0; top: 50%; transform: translateY(-50%);
+  z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 12px 8px; border: 1px solid rgba(140,180,210,.35); border-right: none;
+  border-radius: 12px 0 0 12px; background: rgba(16,42,72,.92); color: var(--ink);
+  font-size: 22px; cursor: pointer; box-shadow: -4px 4px 16px rgba(0,0,0,.4); }
+.shop-side-btn span { font-size: 12px; font-weight: 700; }
+.shop-side-btn:active { transform: translateY(-50%) scale(.95); }
+.shop-overlay { position: fixed; inset: 0; z-index: 70; display: flex;
+  align-items: center; justify-content: center; padding: 16px;
+  background: rgba(4,12,24,.72); }
+.shop-overlay.hidden { display: none; }
+.shop-panel { width: min(520px, 100%); max-height: 88vh; overflow-y: auto;
+  background: #0d2138; border: 1px solid rgba(140,180,210,.3); border-radius: 16px;
+  padding: 16px; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+.shop-close { float: right; }

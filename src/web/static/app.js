@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v21";
+const BUILD = "v22";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -847,7 +847,30 @@ function render() {
   renderLog(s.log || []);
 }
 
+/* Shop side button: opens the same shop as an overlay during the game,
+   by moving the #shop node into the overlay and back home on close. */
+let shopHome = null;
+function openShopOverlay() {
+  const shop = document.querySelector("#shop");
+  const slot = document.querySelector("#shop-slot");
+  const overlay = document.querySelector("#shop-overlay");
+  if (!shop || !slot || !overlay) return;
+  if (!shopHome) shopHome = { parent: shop.parentNode, next: shop.nextSibling };
+  slot.appendChild(shop);
+  overlay.classList.remove("hidden");
+  renderShop();
+}
+function closeShopOverlay() {
+  const shop = document.querySelector("#shop");
+  const overlay = document.querySelector("#shop-overlay");
+  if (overlay) overlay.classList.add("hidden");
+  if (shop && shopHome && shopHome.parent) {
+    shopHome.parent.insertBefore(shop, shopHome.next);
+  }
+}
+
 function showScreen(which) {
+  if (which !== "game") closeShopOverlay();
   els.landing.classList.toggle("hidden", which !== "landing");
   els.lobby.classList.toggle("hidden", which !== "lobby");
   els.game.classList.toggle("hidden", which !== "game");
@@ -1633,6 +1656,15 @@ els.btnCopy.addEventListener("click", async () => {
   } catch (e) {
     prompt("Copy this link:", url);
   }
+});
+
+const btnShopSide = document.querySelector("#btn-shop-side");
+if (btnShopSide) btnShopSide.addEventListener("click", openShopOverlay);
+const btnShopClose = document.querySelector("#btn-shop-close");
+if (btnShopClose) btnShopClose.addEventListener("click", closeShopOverlay);
+const shopOverlayEl = document.querySelector("#shop-overlay");
+if (shopOverlayEl) shopOverlayEl.addEventListener("click", (e) => {
+  if (e.target === shopOverlayEl) closeShopOverlay();
 });
 
 els.btnLeave.addEventListener("click", () => {
