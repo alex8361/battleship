@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v18";
+const BUILD = "v19";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -595,6 +595,9 @@ function handleMessage(msg) {
       // Guest side is settled in joinRoom; here only the host acts.
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
       break;
+    case "emoji":
+      if (typeof msg.emoji === "string" && msg.emoji.length <= 8) showFloatingEmoji(msg.emoji, false);
+      break;
     case "country":
       if (typeof msg.country === "string") {
         STATE.opponentCountry = msg.country;
@@ -900,6 +903,40 @@ function renderBoards(s) {
 
 
 
+
+/* --------------------- Emoji packs (shop) --------------------- */
+// No free emojis: buy packs of 10 for 200 coins, tap during the game
+// and the emoji floats up on both players' screens.
+function ownedEmojis() {
+  const owned = loadShop().owned || [];
+  return Object.keys(EMOJI_PACKS).filter((id) => owned.includes(id))
+    .flatMap((id) => EMOJI_PACKS[id]);
+}
+function renderEmojiBar() {
+  const bar = document.querySelector("#emoji-bar");
+  if (!bar) return;
+  const emojis = ownedEmojis();
+  bar.innerHTML = emojis.length
+    ? emojis.map((e) => `<button class="emoji-btn" data-emoji="${e}">${e}</button>`).join("")
+    : `<span class="emoji-hint">No emojis yet — buy an emoji pack in the shop (200 coins)</span>`;
+  if (!bar.querySelectorAll) return;
+  bar.querySelectorAll(".emoji-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showFloatingEmoji(btn.dataset.emoji, true);
+      send({ type: "emoji", emoji: btn.dataset.emoji });
+    });
+  });
+}
+function showFloatingEmoji(emoji, mine) {
+  if (!document.body || !document.body.appendChild) return;
+  const el = document.createElement("div");
+  el.className = "floating-emoji";
+  el.textContent = emoji;
+  el.style.left = (mine ? 72 : 22) + "vw";
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.remove) el.remove(); }, 2600);
+}
+
 /* ------------- Flag ceremony: winner rises, loser lowers ------------- */
 function flagFace(countryId, design) {
   if (countryId === "custom" && design) return flagPreviewHTML(design, true);
@@ -1006,6 +1043,7 @@ function renderCountryPicker() {
       try { localStorage.setItem("bs-country", btn.dataset.country); } catch (e) {}
       send({ type: "country", country: btn.dataset.country, flagDesign: customFlag() });
       renderCountryPicker();
+  renderEmojiBar();
       render();
     });
   });
@@ -1097,7 +1135,17 @@ const SHOP_ITEMS = [
   { id: "weapon-laser",   kind: "weapon", name: "Laser Cannon",  price: 400, desc: "A laser beam blasts the target" },
   { id: "weapon-nuke",    kind: "weapon", name: "☢️ Nuclear Bombs", price: 600, desc: "Every shot is a mini nuke" },
   { id: "flag-custom",    kind: "flag",   name: "🎨 Make Your Own Flag", price: 250, desc: "Design your own flag and fleet colors" },
+  { id: "emoji-faces",    kind: "emoji",  name: "😀 Emoji Pack: Faces",  price: 200, desc: "10 face emojis to use in game" },
+  { id: "emoji-sea",      kind: "emoji",  name: "⚓ Emoji Pack: Sea",    price: 200, desc: "10 ocean emojis to use in game" },
+  { id: "emoji-battle",   kind: "emoji",  name: "💥 Emoji Pack: Battle", price: 200, desc: "10 battle emojis to use in game" },
+  { id: "emoji-animals",  kind: "emoji",  name: "🐶 Emoji Pack: Animals", price: 200, desc: "10 animal emojis to use in game" },
 ];
+const EMOJI_PACKS = {
+  "emoji-faces": ["😀","😂","😍","😎","🤔","😱","😡","🥳","😴","🤯"],
+  "emoji-sea": ["⚓","🚢","🌊","🐙","🦈","🐳","🏝️","🧭","🔱","🪸"],
+  "emoji-battle": ["💥","🔥","🎯","💣","🚀","🛡️","⚔️","🏆","☠️","🚨"],
+  "emoji-animals": ["🐶","🐱","🦁","🐼","🦊","🐸","🦄","🐢","🦉","🐺"],
+};
 const SKIN_PALETTES = {
   "skin-camo": { hull: "#7d9b6a", deck: "#5c7a4c", block: "#4c6a3e" },
   "skin-gold": { hull: "#e8c65a", deck: "#c9a23a", block: "#a8842c" },
@@ -1153,6 +1201,7 @@ function renderShop() {
       saveShop(shop2);
       applyOceanTheme();
       renderShop();
+      renderEmojiBar();
       render();
     });
   });
