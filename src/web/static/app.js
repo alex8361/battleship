@@ -70,7 +70,29 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v7";
+const BUILD = "v8";
+
+// ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
+// which fails on networks that block UDP; the extra relays below include
+// TURN over TCP/TLS on port 443 so restrictive networks can still connect.
+const PEER_OPTS = {
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      {
+        urls: [
+          "turn:openrelay.metered.ca:80",
+          "turn:openrelay.metered.ca:443",
+          "turn:openrelay.metered.ca:443?transport=tcp",
+          "turns:openrelay.metered.ca:443?transport=tcp",
+        ],
+        username: "openrelayproject",
+        credential: "openrelayproject",
+      },
+    ],
+  },
+};
 
 /* -------------------------- DOM helpers -------------------------- */
 const $ = (sel) => document.querySelector(sel);
@@ -115,7 +137,9 @@ const els = {
 // the bottom of the page.  The pinned bar covers the action buttons (it was
 // blocking the Ready button), so it is OFF by default.  Flip DEBUG back to true
 // to re-show the on-screen log; dbg() calls below stay in place as no-ops.
-const DEBUG = false;
+const DEBUG =
+  typeof location !== "undefined" &&
+  new URLSearchParams(location.search).has("debug");
 let _dbgEl = null;
 function dbg(tag, data) {
   if (!DEBUG) return;
@@ -383,7 +407,7 @@ function createHost(name, preferredCode) {
 
   const attempt = () => {
     attempts++;
-    const peer = new Peer('battleship-' + code);
+    const peer = new Peer('battleship-' + code, PEER_OPTS);
     STATE.peer = peer;
     peer.on("open", () => {
       dbg("host-open", { code });
@@ -392,6 +416,7 @@ function createHost(name, preferredCode) {
       showScreen("lobby");
     });
     peer.on("connection", (conn) => {
+      dbg("host-connection", { peer: conn.peer });
       if (STATE.conn && STATE.conn.open) {
         // Room already has two players; turn extra joiners away.
         try { conn.close(); } catch (e) { /* ignore */ }
@@ -429,7 +454,7 @@ function joinRoom(code, name) {
   destroyPeer();
   STATE.leaving = false;
   setMsg("Joining room " + code + "…");
-  const peer = new Peer();
+  const peer = new Peer(PEER_OPTS);
   STATE.peer = peer;
   let settled = false;
 
