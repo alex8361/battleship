@@ -1,23 +1,62 @@
 "use strict";
 
 /* ------------------------------------------------------------------ *
- * Battleship — browser client.
- * Talks to the authoritative Python server:
- *   GET  /api/state?room&slot   -> per-player view
- *   POST /api/create|join|place|ready|fire|again|leave
+ * Battleship — static two-player P2P client (GitHub Pages friendly).
+ *
+ * There is no game server at runtime. The host registers the PeerJS id
+ * "battleship-<CODE>" with the public PeerJS broker, the guest connects
+ * to that id, and the two browsers then talk directly over a WebRTC
+ * DataConnection. Each browser keeps its own fleet locally and resolves
+ * the shots fired at it, so neither side ever sends its ship positions.
+ *
+ * JSON events exchanged over the DataConnection:
+ *   join      { name }                          both ways (handshake)
+ *   ready     { ready, round }                  fleet placed / un-readied
+ *   shot      { r, c, round }                   attacker -> defender
+ *   result    { r, c, outcome, shipName, cells, round }
+ *                                               defender -> attacker;
+ *                                               outcome: miss|hit|sink,
+ *                                               cells only when sunk
+ *   game_over { winner }                        loser -> winner
+ *   rematch   { round }                         either side, from banner
+ *
+ * The host takes the first turn once both players are ready.
+ * (src/web/server.py is untouched; it can still serve these files, but
+ * this client no longer polls it.)
  * ------------------------------------------------------------------ */
+
+const BOARD_SIZE = 10;
 
 const STATE = {
   room: null,
-  slot: null,
+  slot: null,            // 0 = host, 1 = guest
+  isHost: false,
   name: "",
   opponentName: "Opponent",
-  phase: "lobby",
-  // placement editor (client-side only; sent to server on changes)
-  placed: {},          // name -> {row,col,orientation}
-  currentShip: null,   // ship name being placed next
+  phase: "lobby",        // lobby -> placing -> battle -> over
+  round: 1,
+  // placement editor (local only; ship positions never leave this browser)
+  placed: {},            // name -> {row,col,orientation}
+  currentShip: null,     // ship name being placed next
   orientation: "horizontal",
-  lastSnapshot: null,
+  // battle state (local view)
+  youReady: false,
+  opponentReady: false,
+  yourTurn: false,
+  awaitingResult: false, // a shot of ours is in flight
+  winner: null,          // winner's name, when phase === "over"
+  winnerIsMe: false,
+  disconnected: false,
+  log: [],
+  incomingShots: new Set(),   // "r,c" the opponent has fired at us
+  ownShipHits: {},            // ship name -> hits taken
+  enemyShots: new Map(),      // "r,c" -> "miss" | "hit" | "sink"
+  enemyShipHits: {},          // enemy ship name -> hits we have scored
+  // PeerJS plumbing
+  peer: null,
+  conn: null,
+  connected: false,      // join handshake completed
+  leaving: false,
 };
 
 const FLEET = [
@@ -29,9 +68,9 @@ const FLEET = [
 ];
 
 // Bump this whenever app.js changes so the browser fetches the new file (it is
-// loaded via /app.js?v=<BUILD>) and so we can tell which code is actually
+// loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v6";
+const BUILD = "v7";
 
 /* -------------------------- DOM helpers -------------------------- */
 const $ = (sel) => document.querySelector(sel);
@@ -104,29 +143,156 @@ function setMsg(text, kind) {
   els.landingMsg.className = "msg" + (kind ? " " + kind : "");
 }
 
-/* -------------------------- Networking -------------------------- */
-async function api(path, body, method) {
-  const opts = { headers: { "Content-Type": "application/json" } };
-  // NOTE: `method` must default to `undefined`, NOT "GET". With a body present
-  // we want POST; `method || "POST"` only works if `method` is undefined.
-  if (body) { opts.method = method || "POST"; opts.body = JSON.stringify(body); }
-  let res;
-  try {
-    res = await fetch(path, opts);
-  } catch (e) {
-    // Genuine network failure: server not running, wrong port, or off Wi-Fi.
-    // A malformed request used to throw a TypeError here and get mislabelled
-    // as "can't reach" — that's fixed above by not defaulting method to GET.
-    if (typeof console !== "undefined") console.warn("fetch failed:", e);
-    return { ok: false, net: true,
-             error: "Can't reach the server. Is it running on this page's address/port?" };
-  }
-  try {
-    return await res.json();
-  } catch (e) {
-    return { ok: false, error: "Malformed server response." };
-  }
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
 }
+
+function coordLabel(r, c) {
+  return String.fromCharCode(65 + c) + (r + 1);
+}
+
+function addLog(msg) {
+  STATE.log.push(msg);
+  if (STATE.log.length > 40) STATE.log = STATE.log.slice(-40);
+}
+
+/* --------------------- Game rules (ported) ----------------------- *
+ * Minimal port of src/game/types.py + src/game/board.py, plus the
+ * no-touching placement rule the web server enforced: 10x10 grid, the
+ * standard fleet, ships may not touch even diagonally, and hit / miss /
+ * sunk / win detection.                                              */
+
+function inBounds(r, c) {
+  return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE;
+}
+
+function shipCells(name, length, row, col, orientation) {
+  const cells = [];
+  for (let i = 0; i < length; i++) {
+    const rr = orientation === "horizontal" ? row : row + i;
+    const cc = orientation === "horizontal" ? col + i : col;
+    cells.push([rr, cc]);
+  }
+  return cells;
+}
+
+// Returns {ok, reason}.  reason is one of "oob" | "touch" | null so the UI can
+// tell the player *why* a placement was rejected (off the edge vs. too close),
+// which is the difference between "I can't place anything" and "this spot is
+// just invalid".
+function fleetValid(list) {
+  const occ = new Set();
+  const seen = new Set();
+  for (const it of list) {
+    const def = FLEET.find((f) => f.name === it.name);
+    if (!def || seen.has(it.name)) return { ok: false, reason: "touch" };
+    seen.add(it.name);
+    const cells = shipCells(it.name, def.length, it.row, it.col, it.orientation);
+    for (const [r, c] of cells) {
+      if (!inBounds(r, c)) return { ok: false, reason: "oob" };
+    }
+    for (const [r, c] of cells) {
+      if (occ.has(r + "," + c)) return { ok: false, reason: "touch" };
+      for (let dr = -1; dr <= 1; dr++)
+        for (let dc = -1; dc <= 1; dc++) {
+          const key = (r + dr) + "," + (c + dc);
+          if (key !== r + "," + c && occ.has(key))
+            return { ok: false, reason: "touch" };
+        }
+    }
+    for (const [r, c] of cells) occ.add(r + "," + c);
+  }
+  return { ok: true, reason: null };
+}
+
+function currentFleetSpecs() {
+  return Object.entries(STATE.placed).map(([name, p]) => ({
+    name, row: p.row, col: p.col, orientation: p.orientation,
+  }));
+}
+
+function fleetComplete() {
+  return Object.keys(STATE.placed).length === FLEET.length &&
+    fleetValid(currentFleetSpecs()).ok;
+}
+
+// Resolve a shot fired at OUR fleet. Returns {outcome, shipName, cells}
+// where outcome is "miss" | "hit" | "sink" ("invalid" for a duplicate or
+// out-of-bounds shot), shipName is null on a miss, and cells lists the
+// sunk ship's cells (empty otherwise).
+function resolveIncomingShot(r, c) {
+  if (!inBounds(r, c) || STATE.incomingShots.has(r + "," + c)) {
+    return { outcome: "invalid", shipName: null, cells: [] };
+  }
+  STATE.incomingShots.add(r + "," + c);
+  for (const f of FLEET) {
+    const p = STATE.placed[f.name];
+    if (!p) continue;
+    const cells = shipCells(f.name, f.length, p.row, p.col, p.orientation);
+    if (cells.some(([rr, cc]) => rr === r && cc === c)) {
+      STATE.ownShipHits[f.name] = (STATE.ownShipHits[f.name] || 0) + 1;
+      const sunk = STATE.ownShipHits[f.name] >= f.length;
+      return {
+        outcome: sunk ? "sink" : "hit",
+        shipName: f.name,
+        cells: sunk ? cells : [],
+      };
+    }
+  }
+  return { outcome: "miss", shipName: null, cells: [] };
+}
+
+function ownFleetSunk() {
+  return fleetComplete() && FLEET.every(
+    (f) => (STATE.ownShipHits[f.name] || 0) >= f.length);
+}
+
+// Random non-touching fleet, ported from server.py's random_fleet():
+// retry whole fleets, then fall back to a guaranteed-valid layout so
+// "Random" can never report an invalid fleet.
+function randomFleetSpecs() {
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const specs = tryRandomFleet();
+    if (specs) return specs;
+  }
+  const rows = [0, 2, 4, 6, 8];
+  return FLEET.map((f, i) => ({
+    name: f.name, row: rows[i], col: 0, orientation: "horizontal",
+  }));
+}
+
+function tryRandomFleet() {
+  const occupied = new Set();
+  const blocked = (r, c) => {
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++)
+        if (occupied.has((r + dr) + "," + (c + dc))) return true;
+    return false;
+  };
+  const out = [];
+  for (const f of FLEET) {
+    let placed = false;
+    for (let i = 0; i < 500 && !placed; i++) {
+      const orientation = Math.random() < 0.5 ? "horizontal" : "vertical";
+      const row = Math.floor(Math.random() *
+        (orientation === "vertical" ? BOARD_SIZE - f.length + 1 : BOARD_SIZE));
+      const col = Math.floor(Math.random() *
+        (orientation === "horizontal" ? BOARD_SIZE - f.length + 1 : BOARD_SIZE));
+      const cells = shipCells(f.name, f.length, row, col, orientation);
+      if (cells.every(([r, c]) => inBounds(r, c) && !blocked(r, c))) {
+        for (const [r, c] of cells) occupied.add(r + "," + c);
+        out.push({ name: f.name, row, col, orientation });
+        placed = true;
+      }
+    }
+    if (!placed) return null;
+  }
+  return out;
+}
+
+/* -------------------------- Networking --------------------------- */
 
 function readRoomFromURL() {
   const q = new URLSearchParams(location.search);
@@ -136,13 +302,54 @@ function readRoomFromURL() {
   return (qroom || hroom || "").toUpperCase();
 }
 
-/* -------------------------- Landing -------------------------- */
-els.btnCreate.addEventListener("click", async () => {
+// Shareable link for this room. Built from the current path (not just the
+// origin) so it keeps working under a GitHub Pages project subpath such
+// as /battleship/?room=XXXX as well as at a domain root.
+function roomURL(code) {
+  const url = new URL(location.href);
+  url.hash = "";
+  url.search = "";
+  url.searchParams.set("room", code);
+  return url.toString();
+}
+
+function genCode() {
+  // Same unambiguous alphabet the Python server used (no 0/O/1/I).
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 4; i++) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return code;
+}
+
+function peerAvailable() {
+  if (typeof Peer !== "undefined") return true;
+  setMsg("Could not load the PeerJS library — check your connection and reload.", "err");
+  return false;
+}
+
+function send(msg) {
+  if (STATE.conn && STATE.conn.open) {
+    dbg("send", msg);
+    STATE.conn.send(msg);
+    return true;
+  }
+  return false;
+}
+
+function destroyPeer() {
+  try { if (STATE.conn) STATE.conn.close(); } catch (e) { /* ignore */ }
+  try { if (STATE.peer) STATE.peer.destroy(); } catch (e) { /* ignore */ }
+  STATE.conn = null;
+  STATE.peer = null;
+  STATE.connected = false;
+}
+
+/* -------------------------- Landing ------------------------------ */
+els.btnCreate.addEventListener("click", () => {
   const name = els.name.value.trim() || "Host";
-  setMsg("Creating room…");
-  const r = await api("/api/create", { name });
-  if (!r.ok) return setMsg(r.net ? r.error : (r.error || "Could not create room"), "err");
-  enterRoom(r.code, 0, name);
+  createHost(name, null);
 });
 
 els.btnJoin.addEventListener("click", () => {
@@ -153,95 +360,422 @@ els.btnJoin.addEventListener("click", () => {
 els.btnJoinGo.addEventListener("click", joinFromCode);
 els.code.addEventListener("keydown", (e) => { if (e.key === "Enter") joinFromCode(); });
 
-async function joinFromCode() {
+function joinFromCode() {
   const code = els.code.value.trim().toUpperCase();
   if (!code) return setMsg("Enter the 4-letter room code.", "err");
   const name = els.name.value.trim() || "Player";
-  setMsg("Joining…");
-  const r = await api("/api/join", { code, name });
-  if (!r.ok) return setMsg(r.error || "Could not join", "err");
-  enterRoom(r.code, r.slot, name);
+  joinRoom(code, name);
 }
 
-/* -------------------------- Room flow -------------------------- */
+/* ------------------------ Host / guest setup --------------------- */
+
+// Host: register "battleship-<code>" and wait for the guest to connect.
+// A fresh create retries with a new code if the id is already taken on
+// the public broker; a restored host (page refresh) retries the same
+// code a few times while the old registration expires.
+function createHost(name, preferredCode) {
+  if (!peerAvailable()) return;
+  destroyPeer();
+  STATE.leaving = false;
+  setMsg("Creating room…");
+  let code = preferredCode || genCode();
+  let attempts = 0;
+
+  const attempt = () => {
+    attempts++;
+    const peer = new Peer('battleship-' + code);
+    STATE.peer = peer;
+    peer.on("open", () => {
+      dbg("host-open", { code });
+      enterRoom(code, 0, name);
+      els.lobbyCode.textContent = code;
+      showScreen("lobby");
+    });
+    peer.on("connection", (conn) => {
+      if (STATE.conn && STATE.conn.open) {
+        // Room already has two players; turn extra joiners away.
+        try { conn.close(); } catch (e) { /* ignore */ }
+        return;
+      }
+      attachConnection(conn);
+    });
+    peer.on("disconnected", () => {
+      // Lost the broker (not necessarily the guest); re-register so a
+      // guest who has not joined yet can still find us.
+      if (!STATE.leaving && STATE.peer === peer) {
+        try { peer.reconnect(); } catch (e) { /* ignore */ }
+      }
+    });
+    peer.on("error", (err) => {
+      dbg("host-error", { type: err && err.type, code });
+      if (err && err.type === "unavailable-id" && attempts < 6) {
+        try { peer.destroy(); } catch (e) { /* ignore */ }
+        if (!preferredCode) code = genCode();
+        setTimeout(attempt, preferredCode ? 1000 : 0);
+        return;
+      }
+      if (STATE.peer === peer && !STATE.room) {
+        setMsg("Could not create a room — check your connection and try again.", "err");
+      }
+    });
+  };
+  attempt();
+}
+
+// Guest: connect to the host's id and introduce ourselves. The host
+// answers with its own join event, which is what moves us to the game.
+function joinRoom(code, name) {
+  if (!peerAvailable()) return;
+  destroyPeer();
+  STATE.leaving = false;
+  setMsg("Joining room " + code + "…");
+  const peer = new Peer();
+  STATE.peer = peer;
+  let settled = false;
+
+  const fail = (text) => {
+    if (settled) return;
+    settled = true;
+    destroyPeer();
+    try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
+    showScreen("landing");
+    els.joinBox.classList.remove("hidden");
+    els.code.value = code;
+    setMsg(text, "err");
+  };
+
+  const timer = setTimeout(
+    () => fail("No answer from room " + code + " — is the host still waiting?"),
+    20000);
+
+  peer.on("open", () => {
+    const conn = peer.connect('battleship-' + code);
+    attachConnection(conn, () => {
+      // DataConnection open: say hello; the host's join reply settles us.
+      send({ type: "join", name });
+    });
+    conn.on("data", (msg) => {
+      if (msg && msg.type === "join" && !settled) {
+        settled = true;
+        clearTimeout(timer);
+        enterRoom(code, 1, name);
+        onOpponentJoin(msg);
+      }
+    });
+  });
+  peer.on("disconnected", () => {
+    if (!STATE.leaving && STATE.peer === peer) {
+      try { peer.reconnect(); } catch (e) { /* ignore */ }
+    }
+  });
+  peer.on("error", (err) => {
+    dbg("guest-error", { type: err && err.type, code });
+    if (err && err.type === "peer-unavailable") {
+      clearTimeout(timer);
+      fail("No game with that code. Check the code, or ask the host to create a new game.");
+    } else if (!settled) {
+      clearTimeout(timer);
+      fail("Could not connect — check your connection and try again.");
+    }
+  });
+}
+
+// Wire up a DataConnection (either direction) to the event handlers.
+function attachConnection(conn, onOpen) {
+  STATE.conn = conn;
+  conn.on("open", () => {
+    dbg("conn-open", { peer: conn.peer });
+    if (onOpen) onOpen();
+  });
+  conn.on("data", (msg) => handleMessage(msg));
+  conn.on("close", () => handleDisconnect(conn));
+  conn.on("error", (err) => dbg("conn-error", { err: String(err) }));
+}
+
 function enterRoom(code, slot, name) {
   STATE.room = code;
   STATE.slot = slot;
+  STATE.isHost = slot === 0;
   STATE.name = name;
+  STATE.disconnected = false;
   try {
     sessionStorage.setItem("bs", JSON.stringify({ room: code, slot, name }));
   } catch (e) { /* ignore */ }
-  history.replaceState(null, "", "?room=" + code);
-  startPolling();
-  // slot 0 with no opponent yet -> lobby; slot 1 -> straight to game.
-  refreshLobby();
+  history.replaceState(null, "", roomURL(code));
 }
 
-function showScreen(which) {
-  els.landing.classList.toggle("hidden", which !== "landing");
-  els.lobby.classList.toggle("hidden", which !== "lobby");
-  els.game.classList.toggle("hidden", which !== "game");
-}
-
-async function refreshLobby() {
-  const info = await api(`/api/info?room=${STATE.room}`);
-  dbg("refreshLobby", { room: STATE.room, slot: STATE.slot,
-                        exists: info.exists, filled: info.filled,
-                        phase: info.phase });
-  if (!info.exists) {
-    try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
-    showScreen("landing");
-    setMsg("That room no longer exists.", "err");
-    return;
+// The opponent's join event: for the host this is the guest arriving
+// (reply with our own join so they learn our name); for the guest it is
+// the host's reply, handled in joinRoom before calling this.
+function onOpponentJoin(msg) {
+  STATE.opponentName =
+    (typeof msg.name === "string" && msg.name.trim().slice(0, 16)) || "Opponent";
+  if (!STATE.isHost && Number.isInteger(msg.round)) STATE.round = msg.round;
+  STATE.connected = true;
+  STATE.disconnected = false;
+  if (STATE.phase === "lobby") STATE.phase = "placing";
+  addLog(STATE.opponentName + " joined the game.");
+  if (STATE.isHost) {
+    send({ type: "join", name: STATE.name, round: STATE.round });
   }
-  if (info.filled < 2) {
+  showScreen("game");
+  render();
+}
+
+function handleDisconnect(conn) {
+  if (STATE.conn !== conn || STATE.leaving) return;
+  const wasConnected = STATE.connected;
+  STATE.conn = null;
+  STATE.connected = false;
+  STATE.awaitingResult = false;
+  STATE.yourTurn = false;
+  dbg("disconnect", { wasConnected, isHost: STATE.isHost });
+  if (!wasConnected) return; // a join attempt that never landed
+  if (STATE.isHost) {
+    // Keep the room code alive and wait for a (new) guest.
+    addLog(STATE.opponentName + " disconnected.");
+    resetRound(1);
+    STATE.phase = "lobby";
+    STATE.opponentName = "Opponent";
     els.lobbyCode.textContent = STATE.room;
     showScreen("lobby");
-    setTimeout(refreshLobby, 1200);
   } else {
-    dbg("refreshLobby", "-> switching to game screen (filled>=2)");
-    showScreen("game");
-    pollState();
+    destroyPeer();
+    try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
+    STATE.room = null;
+    STATE.slot = null;
+    const url = new URL(location.href);
+    url.search = "";
+    url.hash = "";
+    history.replaceState(null, "", url.toString());
+    showScreen("landing");
+    setMsg("The host disconnected — the game has ended.", "err");
   }
 }
 
-/* -------------------------- Polling -------------------------- */
-let polling = false;
-async function pollState() {
-  // NB: slot 0 is the creator — `!STATE.slot` would be true for 0 and
-  // permanently block the creator's polling (this was the "creator stuck on
-  // Waiting…" bug). Use `== null` so it only blocks a genuine "not yet
-  // in a room" state, never slot 0.
-  if (polling || !STATE.room || STATE.slot == null) return;
-  polling = true;
-  try {
-    const s = await api(`/api/state?room=${STATE.room}&slot=${STATE.slot}`);
-    dbg("poll", { ok: s.ok, joined: s.joined, phase: s.phase,
-                  you_ready: s.you_ready, opp_ready: s.opponent_ready,
-                  turn: s.turn, your_turn: s.your_turn,
-                  placed: Object.keys(STATE.placed).length });
-    if (!s.ok || s.joined === false) {
-      // room gone or not joined
-      if (s.exists === false) { showScreen("lobby"); refreshLobby(); return; }
+/* ------------------------- Event handling ------------------------ */
+
+function handleMessage(msg) {
+  if (!msg || typeof msg.type !== "string") return;
+  dbg("recv", msg);
+  switch (msg.type) {
+    case "join":
+      // Guest side is settled in joinRoom; here only the host acts.
+      if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
+      break;
+    case "ready":
+      if (msg.round !== STATE.round) return;
+      STATE.opponentReady = !!msg.ready;
+      maybeStartBattle();
+      render();
+      break;
+    case "shot":
+      onIncomingShot(msg);
+      break;
+    case "result":
+      onShotResult(msg);
+      break;
+    case "game_over":
+      if (STATE.phase === "battle" || STATE.phase === "over") {
+        STATE.phase = "over";
+        STATE.winner = STATE.name;
+        STATE.winnerIsMe = true;
+        STATE.yourTurn = false;
+        STATE.awaitingResult = false;
+        addLog("🏆 " + STATE.name + " wins! All enemy ships sunk.");
+        render();
+      }
+      break;
+    case "rematch":
+      if (Number.isInteger(msg.round) && msg.round > STATE.round) {
+        resetRound(msg.round);
+        addLog("Rematch! Place your fleets.");
+        showScreen("game");
+        render();
+      }
+      break;
+  }
+}
+
+function maybeStartBattle() {
+  if (STATE.phase !== "placing") return;
+  if (!STATE.youReady || !STATE.opponentReady) return;
+  STATE.phase = "battle";
+  // Host takes the first turn.
+  STATE.yourTurn = STATE.isHost;
+  const hostName = STATE.isHost ? STATE.name : STATE.opponentName;
+  addLog(hostName + " goes first.");
+}
+
+function onIncomingShot(msg) {
+  const r = msg.r, c = msg.c;
+  if (msg.round !== STATE.round || STATE.phase !== "battle" ||
+      STATE.yourTurn || STATE.awaitingResult ||
+      !Number.isInteger(r) || !Number.isInteger(c)) {
+    // Out of turn / stale / malformed: tell the shooter to try again
+    // rather than leaving them waiting for a result forever.
+    if (Number.isInteger(r) && Number.isInteger(c)) {
+      send({ type: "result", r, c, outcome: "invalid",
+             shipName: null, cells: [], round: STATE.round });
     }
-    if (s.ok) render(s);
-  } catch (e) {
-    dbg("poll-error", String(e));
-  } finally {
-    polling = false;
+    return;
   }
-}
-function startPolling() {
-  pollState();
-  setInterval(pollState, 1000);
+  const res = resolveIncomingShot(r, c);
+  send({ type: "result", r, c, outcome: res.outcome,
+         shipName: res.shipName, cells: res.cells, round: STATE.round });
+  if (res.outcome === "invalid") return;
+
+  const label = coordLabel(r, c);
+  if (res.outcome === "miss") {
+    addLog(STATE.opponentName + " fired " + label + " — miss.");
+  } else if (res.outcome === "sink") {
+    addLog(STATE.opponentName + " SANK your " + res.shipName + "! (" + label + ")");
+  } else {
+    addLog(STATE.opponentName + " hit " + label + ".");
+  }
+
+  if (ownFleetSunk()) {
+    STATE.phase = "over";
+    STATE.winner = STATE.opponentName;
+    STATE.winnerIsMe = false;
+    STATE.yourTurn = false;
+    addLog("🏆 " + STATE.opponentName + " wins! All enemy ships sunk.");
+    send({ type: "game_over", winner: STATE.opponentName });
+  } else {
+    // One shot per turn, then it passes to us.
+    STATE.yourTurn = true;
+  }
+  render();
 }
 
-/* -------------------------- Rendering -------------------------- */
-function render(s) {
-  STATE.lastSnapshot = s;
-  STATE.phase = s.phase;
-  STATE.opponentName = s.opponent_name;
+function onShotResult(msg) {
+  const r = msg.r, c = msg.c;
+  if (msg.round !== STATE.round || !STATE.awaitingResult ||
+      !Number.isInteger(r) || !Number.isInteger(c)) return;
+  STATE.awaitingResult = false;
 
+  if (msg.outcome === "invalid") {
+    STATE.yourTurn = STATE.phase === "battle";
+    render();
+    return;
+  }
+  if (msg.outcome !== "miss" && msg.outcome !== "hit" && msg.outcome !== "sink") {
+    STATE.yourTurn = STATE.phase === "battle";
+    render();
+    return;
+  }
+
+  STATE.enemyShots.set(r + "," + c, msg.outcome);
+  if (msg.shipName && FLEET.some((f) => f.name === msg.shipName)) {
+    const def = FLEET.find((f) => f.name === msg.shipName);
+    STATE.enemyShipHits[msg.shipName] = msg.outcome === "sink"
+      ? def.length
+      : Math.min(def.length, (STATE.enemyShipHits[msg.shipName] || 0) + 1);
+  }
+  if (msg.outcome === "sink" && Array.isArray(msg.cells)) {
+    for (const cell of msg.cells) {
+      if (Array.isArray(cell) && inBounds(cell[0], cell[1])) {
+        STATE.enemyShots.set(cell[0] + "," + cell[1], "sink");
+      }
+    }
+  }
+
+  const label = coordLabel(r, c);
+  if (msg.outcome === "miss") {
+    addLog(STATE.name + " fired " + label + " — miss.");
+  } else if (msg.outcome === "sink") {
+    addLog(STATE.name + " SANK the enemy's " + msg.shipName + "! (" + label + ")");
+  } else {
+    addLog(STATE.name + " hit " + label + ".");
+  }
+  // Turn passes to the opponent (game_over, if we just won, follows).
+  STATE.yourTurn = false;
+  render();
+}
+
+function resetRound(round) {
+  STATE.round = round;
+  STATE.phase = "placing";
+  STATE.placed = {};
+  STATE.currentShip = null;
+  STATE.youReady = false;
+  STATE.opponentReady = false;
+  STATE.yourTurn = false;
+  STATE.awaitingResult = false;
+  STATE.winner = null;
+  STATE.winnerIsMe = false;
+  STATE.incomingShots = new Set();
+  STATE.ownShipHits = {};
+  STATE.enemyShots = new Map();
+  STATE.enemyShipHits = {};
+  refreshChips();
+  setPlaceHint("Click a cell to place your fleet. Ships can't touch.");
+}
+
+/* --------------------------- Snapshot ---------------------------- *
+ * The renderers below were written against the Python server's
+ * per-player snapshot; build the same shape from local P2P state.    */
+
+function snapshot() {
+  return {
+    phase: STATE.phase,
+    opponent_name: STATE.opponentName,
+    opponent_ready: STATE.opponentReady,
+    you_ready: STATE.youReady,
+    your_turn: STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult,
+    winner: STATE.winner,
+    winner_is_me: STATE.winnerIsMe,
+    disconnected: STATE.disconnected,
+    log: STATE.log.slice(-12),
+    own: buildOwnGrid(),
+    enemy: buildEnemyGrid(),
+    own_fleet: FLEET.filter((f) => STATE.placed[f.name]).map((f) => ({
+      name: f.name,
+      length: f.length,
+      hits: STATE.ownShipHits[f.name] || 0,
+      sunk: (STATE.ownShipHits[f.name] || 0) >= f.length,
+    })),
+    enemy_fleet: (STATE.phase === "battle" || STATE.phase === "over")
+      ? FLEET.map((f) => ({
+          name: f.name,
+          length: f.length,
+          hits: STATE.enemyShipHits[f.name] || 0,
+          sunk: (STATE.enemyShipHits[f.name] || 0) >= f.length,
+        }))
+      : [],
+  };
+}
+
+function buildOwnGrid() {
+  const grid = Array.from({ length: BOARD_SIZE },
+    () => Array(BOARD_SIZE).fill("water"));
+  for (const f of FLEET) {
+    const p = STATE.placed[f.name];
+    if (!p) continue;
+    const sunk = (STATE.ownShipHits[f.name] || 0) >= f.length;
+    for (const [r, c] of shipCells(f.name, f.length, p.row, p.col, p.orientation)) {
+      if (!inBounds(r, c)) continue;
+      if (sunk) grid[r][c] = "sink";
+      else if (STATE.incomingShots.has(r + "," + c)) grid[r][c] = "hit";
+      else grid[r][c] = "ship";
+    }
+  }
+  return grid;
+}
+
+function buildEnemyGrid() {
+  const grid = Array.from({ length: BOARD_SIZE },
+    () => Array(BOARD_SIZE).fill("water"));
+  for (const [key, outcome] of STATE.enemyShots) {
+    const [r, c] = key.split(",").map(Number);
+    if (inBounds(r, c)) grid[r][c] = outcome;
+  }
+  return grid;
+}
+
+/* -------------------------- Rendering ---------------------------- */
+function render() {
+  const s = snapshot();
   els.tbPhase.textContent = s.phase;
   updateTurnText(s);
   showBanner(s);
@@ -251,14 +785,10 @@ function render(s) {
   renderLog(s.log || []);
 }
 
-// Redraw the boards + placement UI right away from the current snapshot so a
-// placed ship appears the instant you tap, instead of waiting for the next 1s
-// poll.
-function rerenderPlacement() {
-  if (STATE.lastSnapshot) {
-    renderBoards(STATE.lastSnapshot);
-    showPlacementUI(STATE.lastSnapshot);
-  }
+function showScreen(which) {
+  els.landing.classList.toggle("hidden", which !== "landing");
+  els.lobby.classList.toggle("hidden", which !== "lobby");
+  els.game.classList.toggle("hidden", which !== "game");
 }
 
 function updateTurnText(s) {
@@ -285,20 +815,12 @@ function showPlacementUI(s) {
   const placing = s.phase === "placing" || s.phase === "lobby";
   els.placement.classList.toggle("hidden", !placing);
   if (!placing) return;
-  // Enable Ready as soon as the LOCAL editor has all 5 ships (instant feedback),
-  // even if the server snapshot hasn't caught up yet — the server re-validates
-  // the full fleet again on the Ready request.
-  const serverCount = s.own_fleet ? s.own_fleet.length : 0;
-  const placedCount = Math.max(serverCount, Object.keys(STATE.placed).length);
-  els.btnReady.disabled = placedCount < FLEET.length;
+  els.btnReady.disabled = Object.keys(STATE.placed).length < FLEET.length;
   els.btnReady.textContent = s.you_ready ? "✓ Ready (click to undo)" : "⚓ Ready";
 }
 
 function renderBoards(s) {
-  // Draw the own board from the LOCAL editor so a placed ship appears the
-  // instant you tap (not a second later when the next poll lands).  Server
-  // hits/sinks are layered on top so battle results still show.
-  renderGrid(els.ownBoard, buildOwnGrid(s), false, s);
+  renderGrid(els.ownBoard, s.own, false, s);
   const enemyShootable = s.phase === "battle" && s.your_turn;
   els.enemyBoard.classList.toggle("shootable", enemyShootable);
   renderGrid(els.enemyBoard, s.enemy, true, s, enemyShootable);
@@ -312,26 +834,6 @@ function renderBoards(s) {
   els.capEnemySub.textContent = `${enemySunk}/${FLEET.length} enemy ships sunk`;
 }
 
-// Own board: draw ships from the LOCAL editor (instant feedback while placing);
-// battle hits/sinks come from the server's authoritative grid, layered on top.
-function buildOwnGrid(s) {
-  const grid = Array.from({ length: 10 }, () => Array(10).fill("water"));
-  for (const [name, p] of Object.entries(STATE.placed)) {
-    const len = FLEET.find((f) => f.name === name).length;
-    for (const [r, c] of shipCells(name, len, p.row, p.col, p.orientation)) {
-      if (r >= 0 && r < 10 && c >= 0 && c < 10) grid[r][c] = "ship";
-    }
-  }
-  if (s && s.own) {
-    for (let r = 0; r < 10; r++)
-      for (let c = 0; c < 10; c++) {
-        const st = s.own[r][c];
-        if (st === "hit" || st === "sink") grid[r][c] = st;
-      }
-  }
-  return grid;
-}
-
 function renderGrid(container, grid, isEnemy, s, shootable) {
   container.innerHTML = "";
   // corner
@@ -339,18 +841,18 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
   corner.className = "corner";
   container.appendChild(corner);
   // column labels A..J
-  for (let c = 0; c < 10; c++) {
+  for (let c = 0; c < BOARD_SIZE; c++) {
     const d = document.createElement("div");
     d.className = "col-label";
     d.textContent = String.fromCharCode(65 + c);
     container.appendChild(d);
   }
-  for (let r = 0; r < 10; r++) {
+  for (let r = 0; r < BOARD_SIZE; r++) {
     const rl = document.createElement("div");
     rl.className = "row-label";
     rl.textContent = String(r + 1);
     container.appendChild(rl);
-    for (let c = 0; c < 10; c++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
       const cell = document.createElement("div");
       const status = grid[r][c] || "water";
       cell.className = "cell" + (isEnemy ? " cell--enemy" : "");
@@ -358,7 +860,7 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
       cell.dataset.r = r;
       cell.dataset.c = c;
       if (isEnemy) {
-        cell.title = `${String.fromCharCode(65 + c)}${r + 1}`;
+        cell.title = coordLabel(r, c);
         if (shootable && status === "water") {
           cell.addEventListener("click", () => fire(r, c));
         }
@@ -373,7 +875,7 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
 
 function renderFleetStatus(s) {
   const own = s.own_fleet;
-  // If we haven't placed yet, seed from local editor for responsiveness
+  // If we haven't placed yet, seed from the fleet list for responsiveness
   const ownData = own.length ? own : FLEET.map((f) => ({
     name: f.name, length: f.length,
     hits: 0, sunk: false,
@@ -419,31 +921,37 @@ function showBanner(s) {
     els.banner.classList.add("hidden");
     return;
   }
-  const win = s.winner === STATE.name;
+  const win = s.winner_is_me;
   els.banner.innerHTML =
     `<div class="banner-inner">` +
     `<p class="banner-title ${win ? "win" : "lose"}">${win ? "🏆 Victory!" : "☠ Defeat"}</p>` +
-    `<p class="banner-sub">${win ? "You sank the enemy fleet!" : `${s.opponent_name} sank your fleet.`}</p>` +
+    `<p class="banner-sub">${win ? "You sank the enemy fleet!" : `${escapeHtml(s.opponent_name)} sank your fleet.`}</p>` +
     `<button class="btn btn-primary" id="btn-again">Play again</button>` +
     `</div>`;
   els.banner.classList.remove("hidden");
-  $("#btn-again").addEventListener("click", () => api("/api/again", { code: STATE.room }));
+  $("#btn-again").addEventListener("click", () => {
+    const round = STATE.round + 1;
+    send({ type: "rematch", round });
+    resetRound(round);
+    addLog("Rematch! Place your fleets.");
+    render();
+  });
 }
 
-/* -------------------------- Firing -------------------------- */
-async function fire(r, c) {
-  if (!STATE.lastSnapshot || !STATE.lastSnapshot.your_turn) return;
-  const res = await api("/api/fire", {
-    code: STATE.room, slot: STATE.slot, row: r, col: c,
-  });
-  if (!res.ok) {
-    alert(res.error || "Invalid shot");
+/* -------------------------- Firing ------------------------------- */
+function fire(r, c) {
+  if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
+  if (STATE.enemyShots.has(r + "," + c)) return;
+  STATE.awaitingResult = true;
+  if (!send({ type: "shot", r, c, round: STATE.round })) {
+    STATE.awaitingResult = false;
+    alert("Not connected to your opponent.");
     return;
   }
-  pollState();
+  render();
 }
 
-/* -------------------------- Placement editor -------------------------- */
+/* -------------------------- Placement editor --------------------- */
 function nextUnplaced() {
   for (const f of FLEET) {
     if (!STATE.placed[f.name]) return f.name;
@@ -451,49 +959,7 @@ function nextUnplaced() {
   return null;
 }
 
-function shipCells(name, length, row, col, orientation) {
-  const cells = [];
-  for (let i = 0; i < length; i++) {
-    const rr = orientation === "horizontal" ? row : row + i;
-    const cc = orientation === "horizontal" ? col + i : col;
-    cells.push([rr, cc]);
-  }
-  return cells;
-}
-
-// Returns {ok, reason}.  reason is one of "oob" | "touch" | null so the UI can
-// tell the player *why* a placement was rejected (off the edge vs. too close),
-// which is the difference between "I can't place anything" and "this spot is
-// just invalid".
-function fleetValid(list) {
-  const occ = new Set();
-  for (const it of list) {
-    const def = FLEET.find((f) => f.name === it.name);
-    if (!def) continue;  // unknown/missing entry — never throw on bad input
-    const len = def.length;
-    const cells = shipCells(it.name, len, it.row, it.col, it.orientation);
-    let bad = null;
-    for (const [r, c] of cells) {
-      if (r < 0 || r >= 10 || c < 0 || c >= 10) { bad = "oob"; break; }
-    }
-    if (bad) return { ok: false, reason: bad };
-    for (const [r, c] of cells) {
-      if (occ.has(r + "," + c)) return { ok: false, reason: "touch" };
-      for (let dr = -1; dr <= 1; dr++)
-        for (let dc = -1; dc <= 1; dc++) {
-          const key = (r + dr) + "," + (c + dc);
-          if (key !== r + "," + c && occ.has(key))
-            return { ok: false, reason: "touch" };
-        }
-    }
-    for (const [r, c] of cells) occ.add(r + "," + c);
-  }
-  return { ok: true, reason: null };
-}
-
 function onOwnCellClick(r, c, s) {
-  // Allow placing once a game exists ("lobby" before the 2nd player joins, or
-  // "placing" after).  The server accepts placement in both phases.
   if (s.phase !== "placing" && s.phase !== "lobby") return;
   // If clicking on an already-placed ship, remove it and make it current.
   for (const name in STATE.placed) {
@@ -504,8 +970,8 @@ function onOwnCellClick(r, c, s) {
       delete STATE.placed[name];
       STATE.currentShip = name;
       refreshChips();
-      rerenderPlacement();
       syncPlacement();
+      render();
       setPlaceHint(`Picked up ${name}. Place it or click Clear.`);
       return;
     }
@@ -514,14 +980,10 @@ function onOwnCellClick(r, c, s) {
   const name = STATE.currentShip || nextUnplaced();
   if (!name) return;
   const len = FLEET.find((f) => f.name === name).length;
-  const cells = shipCells(name, len, r, c, STATE.orientation);
-  // quick client-side validation before committing.  Each entry MUST carry its
-  // name — STATE.placed is keyed by name, so .values() alone yields objects with
-  // no .name, which makes fleetValid's FLEET.find() crash (this was the "can
-  // only place the first ship" bug).
-  const trial = Object.entries(STATE.placed).map(([nm, p]) => ({
-    name: nm, row: p.row, col: p.col, orientation: p.orientation,
-  })).concat({
+  // Quick local validation before committing.  Each entry MUST carry its
+  // name — STATE.placed is keyed by name, so .values() alone yields objects
+  // with no .name for fleetValid to look up.
+  const trial = currentFleetSpecs().concat({
     name, row: r, col: c, orientation: STATE.orientation,
   });
   const chk = fleetValid(trial);
@@ -537,8 +999,8 @@ function onOwnCellClick(r, c, s) {
   STATE.placed[name] = { row: r, col: c, orientation: STATE.orientation };
   STATE.currentShip = nextUnplaced();
   refreshChips();
-  rerenderPlacement();
   syncPlacement();
+  render();
   if (STATE.currentShip) {
     setPlaceHint(`Now place your ${STATE.currentShip}.`);
   } else {
@@ -548,15 +1010,17 @@ function onOwnCellClick(r, c, s) {
 
 function setPlaceHint(t) { els.placeHint.textContent = t; }
 
-async function syncPlacement() {
-  const ships = currentFleetSpecs();
-  const r = await api("/api/place", { code: STATE.room, slot: STATE.slot, ships });
-  if (!r.ok && !r.net) {
-    // The server actively rejected the fleet (overlap/touch/out-of-bounds).
-    // Don't wipe the local editor — the user's intent stays on screen and the
-    // full fleet is re-sent again on "Ready", which reconciles with the server.
-    setPlaceHint(r.error || "Server rejected that placement.");
-  }
+// Placement is local now — nothing to sync. The one thing the opponent
+// needs to know is if we had already readied up: changing the fleet
+// un-readies us until we press Ready again.
+function syncPlacement() {
+  if (STATE.youReady) setReady(false);
+}
+
+function setReady(ready) {
+  STATE.youReady = ready;
+  send({ type: "ready", ready, round: STATE.round });
+  maybeStartBattle();
 }
 
 function buildFleetChips() {
@@ -586,73 +1050,47 @@ function refreshChips() {
   }
 }
 
-/* -------------------------- Buttons -------------------------- */
+/* -------------------------- Buttons ------------------------------ */
 els.btnOrient.addEventListener("click", () => {
   STATE.orientation = STATE.orientation === "horizontal" ? "vertical" : "horizontal";
   els.orientLabel.textContent =
     STATE.orientation === "horizontal" ? "Horizontal" : "Vertical";
 });
 
-els.btnRandom.addEventListener("click", async () => {
-  // Random placement is server-generated and should always succeed; retry a
-  // couple of times so a transient hiccup self-corrects instead of failing.
-  let res = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    res = await api("/api/place", { code: STATE.room, slot: STATE.slot, random: true });
-    if (res.ok) break;
-    if (!res.net) break; // a real rejection won't help; stop and report it
-  }
-  if (!res || !res.ok) {
-    setPlaceHint((res && res.error) || "Could not randomize — try again.");
-    return;
-  }
+els.btnRandom.addEventListener("click", () => {
   STATE.placed = {};
-  for (const f of res.fleet || []) STATE.placed[f.name] = {
+  for (const f of randomFleetSpecs()) STATE.placed[f.name] = {
     row: f.row, col: f.col, orientation: f.orientation,
   };
   STATE.currentShip = null;
   refreshChips();
-  rerenderPlacement();
+  syncPlacement();
+  render();
   setPlaceHint("Fleet randomized. Click any ship to move it, or hit Ready.");
-  pollState();
 });
 
-els.btnClear.addEventListener("click", async () => {
+els.btnClear.addEventListener("click", () => {
   STATE.placed = {};
   STATE.currentShip = null;
   refreshChips();
-  rerenderPlacement();
+  syncPlacement();
+  render();
   setPlaceHint("Board cleared. Place your fleet.");
-  await api("/api/place", { code: STATE.room, slot: STATE.slot, clear: true });
 });
 
-els.btnReady.addEventListener("click", async () => {
-  const s = STATE.lastSnapshot;
-  dbg("ready-click", { haveSnap: !!s, placed: Object.keys(STATE.placed).length,
-                       wantReady: s ? !s.you_ready : null });
-  if (!s) return;
-  // Gate on the LOCAL editor (instant); the request carries the full fleet and
-  // the server re-validates it, so a lagged snapshot is not a problem.
-  if (Object.keys(STATE.placed).length < FLEET.length) return;
-  const wantReady = !s.you_ready;
-  const r = await api("/api/place", {
-    code: STATE.room, slot: STATE.slot,
-    ships: currentFleetSpecs(),
-    ready: wantReady,
-  });
-  dbg("ready-resp", { ok: r.ok, error: r.error, ready: r.ready,
-                      phase: r.phase, net: r.net });
-  pollState();
+els.btnReady.addEventListener("click", () => {
+  dbg("ready-click", { placed: Object.keys(STATE.placed).length,
+                       wantReady: !STATE.youReady });
+  if (!fleetComplete()) {
+    setPlaceHint("Place all 5 ships first — ships can't touch, even diagonally.");
+    return;
+  }
+  setReady(!STATE.youReady);
+  render();
 });
-
-function currentFleetSpecs() {
-  return Object.entries(STATE.placed).map(([name, p]) => ({
-    name, row: p.row, col: p.col, orientation: p.orientation,
-  }));
-}
 
 els.btnCopy.addEventListener("click", async () => {
-  const url = `${location.origin}/?room=${STATE.room}`;
+  const url = roomURL(STATE.room);
   try {
     await navigator.clipboard.writeText(url);
     els.btnCopy.textContent = "✓ Copied";
@@ -662,42 +1100,29 @@ els.btnCopy.addEventListener("click", async () => {
   }
 });
 
-els.btnLeave.addEventListener("click", async () => {
-  if (STATE.room) await api("/api/leave", { code: STATE.room, slot: STATE.slot });
+els.btnLeave.addEventListener("click", () => {
+  STATE.leaving = true;
+  destroyPeer();
   try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
-  location.href = location.origin + "/";
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = "";
+  location.href = url.toString();
 });
 
-// keyboard: R to rotate
+// keyboard: R to rotate (but not while typing a name or room code)
 document.addEventListener("keydown", (e) => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
   if (e.key === "r" || e.key === "R") els.btnOrient.click();
 });
 
-/* -------------------------- Init -------------------------- */
+/* -------------------------- Init --------------------------------- */
 function init() {
   // Show + log which build is running, so a "still broken" report can be
   // checked against a stale cached app.js.
   if (els.build) els.build.textContent = "build " + BUILD;
   if (typeof console !== "undefined") console.log("Battleship build", BUILD);
-  // 1) Returning to a saved game (refresh / tab close). Re-enter our own room
-  //    without re-joining.
-  let saved = null;
-  try { saved = JSON.parse(sessionStorage.getItem("bs") || "null"); } catch (e) {}
-  if (saved && saved.room && typeof saved.slot === "number") {
-    enterRoom(saved.room, saved.slot, saved.name || "Player");
-  }
-  // 2) Fresh arrival on a shared ?room= link: prefill and auto-join.
-  else {
-    const q = readRoomFromURL();
-    if (q) {
-      els.joinBox.classList.remove("hidden");
-      els.code.value = q;
-      setMsg("Joining room " + q + "…", "ok");
-      setTimeout(joinFromCode, 350);
-    } else if (els.landing.classList.contains("hidden") === false) {
-      els.name.focus();
-    }
-  }
+
   // Build the placement chips the first time the game screen appears.
   const observer = new MutationObserver(() => {
     if (!els.game.classList.contains("hidden") && !els.placeFleet.children.length) {
@@ -708,6 +1133,30 @@ function init() {
     }
   });
   observer.observe(els.game, { attributes: true, attributeFilter: ["class"] });
+
+  const q = readRoomFromURL();
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem("bs") || "null"); } catch (e) {}
+
+  // 1) Returning to our own game (refresh): a host re-registers the same
+  //    room code, a guest rejoins it. A different ?room= link wins over
+  //    whatever game this tab was in before.
+  if (saved && saved.room && typeof saved.slot === "number" &&
+      (!q || q === saved.room)) {
+    if (saved.name) els.name.value = saved.name;
+    if (saved.slot === 0) createHost(saved.name || "Host", saved.room);
+    else joinRoom(saved.room, saved.name || "Player");
+    return;
+  }
+  // 2) Fresh arrival on a shared ?room= link: prefill and auto-join.
+  if (q) {
+    els.joinBox.classList.remove("hidden");
+    els.code.value = q;
+    setMsg("Joining room " + q + "…", "ok");
+    setTimeout(joinFromCode, 350);
+  } else if (!els.landing.classList.contains("hidden")) {
+    els.name.focus();
+  }
 }
 
 init();
