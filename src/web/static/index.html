@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=15" />
+<link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
 
@@ -89,6 +89,7 @@
 
       <!-- Placement controls (shown only while placing) -->
       <div id="placement" class="placement hidden">
+        <div id="country-picker" class="country-picker"></div>
         <div class="place-fleet" id="place-fleet"></div>
         <div class="place-controls">
           <button id="btn-orient" class="btn" title="Toggle orientation (R)">↻ Rotate: <b id="orient-label">Horizontal</b></button>
@@ -145,6 +146,6 @@
 </section>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

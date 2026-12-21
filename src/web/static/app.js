@@ -55,6 +55,7 @@ const STATE = {
   enemySunkShips: {},         // enemy ship name -> cells, once sunk
   lastIncoming: null,         // {r,c,outcome,at} for bomb animation
   lastOutgoing: null,
+  opponentCountry: "us",
   // PeerJS plumbing
   peer: null,
   conn: null,
@@ -73,7 +74,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v15";
+const BUILD = "v16";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -480,7 +481,7 @@ function joinRoom(code, name) {
     const conn = peer.connect('battleship-' + code);
     attachConnection(conn, () => {
       // DataConnection open: say hello; the host's join reply settles us.
-      send({ type: "join", name });
+      send({ type: "join", name, country: myCountry().id });
     });
     conn.on("data", (msg) => {
       if (msg && msg.type === "join" && !settled) {
@@ -538,13 +539,14 @@ function enterRoom(code, slot, name) {
 function onOpponentJoin(msg) {
   STATE.opponentName =
     (typeof msg.name === "string" && msg.name.trim().slice(0, 16)) || "Opponent";
+  if (typeof msg.country === "string") STATE.opponentCountry = msg.country;
   if (!STATE.isHost && Number.isInteger(msg.round)) STATE.round = msg.round;
   STATE.connected = true;
   STATE.disconnected = false;
   if (STATE.phase === "lobby") STATE.phase = "placing";
   addLog(STATE.opponentName + " joined the game.");
   if (STATE.isHost) {
-    send({ type: "join", name: STATE.name, round: STATE.round });
+    send({ type: "join", name: STATE.name, round: STATE.round, country: myCountry().id });
   }
   showScreen("game");
   render();
@@ -590,6 +592,9 @@ function handleMessage(msg) {
     case "join":
       // Guest side is settled in joinRoom; here only the host acts.
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
+      break;
+    case "country":
+      if (typeof msg.country === "string") { STATE.opponentCountry = msg.country; render(); }
       break;
     case "ready":
       if (msg.round !== STATE.round) return;
@@ -873,16 +878,56 @@ function renderBoards(s) {
 
   // status subtitles
   const ownSunk = s.own_fleet.filter((f) => f.sunk).length;
-  els.capOwnSub.textContent = s.own_fleet.length
+  els.capOwnSub.textContent = myCountry().flag + " " + (s.own_fleet.length
     ? `${FLEET.length - ownSunk}/${FLEET.length} ships afloat`
-    : "placing…";
+    : "placing…");
   const enemySunk = s.enemy_fleet.filter((f) => f.sunk).length;
-  els.capEnemySub.textContent = `${enemySunk}/${FLEET.length} enemy ships sunk`;
+  els.capEnemySub.textContent = countryById(STATE.opponentCountry).flag + ` ${enemySunk}/${FLEET.length} enemy ships sunk`;
 }
 
 
 
 
+
+
+/* --------------------- Choose your country --------------------- */
+// Picked while placing ships (default: America). Sets your flag and
+// fleet colors, and your opponent sees your flag too.
+const COUNTRIES = [
+  { id: "us", flag: "🇺🇸", name: "America",  pal: { hull: "#8fa9bc", deck: "#748ea3", block: "#5b7489" } },
+  { id: "tw", flag: "🇹🇼", name: "Taiwan",   pal: { hull: "#7fa8c9", deck: "#5b84ab", block: "#c94f4f" } },
+  { id: "jp", flag: "🇯🇵", name: "Japan",    pal: { hull: "#b8c4cc", deck: "#93a5b1", block: "#c94f4f" } },
+  { id: "gb", flag: "🇬🇧", name: "Britain",  pal: { hull: "#6d84a3", deck: "#4f688a", block: "#a33b3b" } },
+  { id: "fr", flag: "🇫🇷", name: "France",   pal: { hull: "#7d97b8", deck: "#5d7a9e", block: "#3b5fa3" } },
+  { id: "de", flag: "🇩🇪", name: "Germany",  pal: { hull: "#9aa3ab", deck: "#767f88", block: "#3a3f45" } },
+  { id: "cn", flag: "🇨🇳", name: "China",    pal: { hull: "#a39a8f", deck: "#857b6d", block: "#b03a2e" } },
+  { id: "ru", flag: "🇷🇺", name: "Russia",   pal: { hull: "#7e8b94", deck: "#5f6d76", block: "#8a3b3b" } },
+  { id: "kr", flag: "🇰🇷", name: "Korea",    pal: { hull: "#93a9b8", deck: "#718a9c", block: "#3b6ea3" } },
+  { id: "au", flag: "🇦🇺", name: "Australia", pal: { hull: "#8aa88f", deck: "#68876e", block: "#c9a23a" } },
+];
+function myCountry() {
+  let id = "us";
+  try { id = localStorage.getItem("bs-country") || "us"; } catch (e) {}
+  return COUNTRIES.find((c) => c.id === id) || COUNTRIES[0];
+}
+function countryById(id) { return COUNTRIES.find((c) => c.id === id) || COUNTRIES[0]; }
+function renderCountryPicker() {
+  const box = document.querySelector("#country-picker");
+  if (!box) return;
+  const mine = myCountry().id;
+  box.innerHTML = `<span class="country-label">Your country:</span>` + COUNTRIES.map((c) =>
+    `<button class="country-btn${c.id === mine ? " active" : ""}" data-country="${c.id}" title="${c.name}">${c.flag} ${c.name}</button>`
+  ).join("");
+  if (!box.querySelectorAll) return;
+  box.querySelectorAll(".country-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      try { localStorage.setItem("bs-country", btn.dataset.country); } catch (e) {}
+      send({ type: "country", country: btn.dataset.country });
+      renderCountryPicker();
+      render();
+    });
+  });
+}
 
 /* ---------------- Bomb projectile + nuclear explosion ---------------- */
 function cellCenter(boardEl, r, c) {
@@ -1086,7 +1131,7 @@ function playShotSound(outcome) {
 // the hull stays transparent under the water.
 function shipSVG(name, length) {
   const L = length * 100;
-  const pal = SKIN_PALETTES[equippedSkin()] || { hull: "#8fa9bc", deck: "#748ea3", block: "#5b7489" };
+  const pal = SKIN_PALETTES[equippedSkin()] || myCountry().pal;
   const hull = `<path d="M6 22 Q2 50 6 78 L${L - 78} 88 Q${L - 18} 76 ${L - 2} 50 Q${L - 18} 24 ${L - 78} 12 Z" fill="${pal.hull}" stroke="#16222e" stroke-width="6"/>`;
   const waterline = `<path d="M8 74 L${L - 80} 84 Q${L - 24} 74 ${L - 6} 54" fill="none" stroke="#7e2a22" stroke-width="5"/>`;
   const deck = `<path d="M16 28 L${L - 84} 20 Q${L - 34} 30 ${L - 18} 50 Q${L - 34} 70 ${L - 84} 80 L16 72 Q10 50 16 28Z" fill="${pal.deck}"/>`;
@@ -1468,6 +1513,7 @@ function init() {
   if (els.build) els.build.textContent = "build " + BUILD;
   applyOceanTheme();
   renderShop();
+  renderCountryPicker();
   if (typeof console !== "undefined") console.log("Battleship build", BUILD);
 
   // Build the placement chips the first time the game screen appears.

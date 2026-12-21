@@ -453,3 +453,12 @@ body.screen-shake { animation: screen-shake .55s linear; }
   animation: laser-blast .45s ease-out forwards;
 }
 @keyframes laser-blast { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+
+/* country picker while placing ships */
+.country-picker { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+  align-items: center; margin-bottom: 12px; }
+.country-label { font-size: 13px; font-weight: 700; color: var(--ink-dim); }
+.country-btn { padding: 6px 10px; border-radius: 999px; font-size: 13px; cursor: pointer;
+  background: rgba(20,45,72,.7); border: 1px solid rgba(140,180,210,.25); color: var(--ink-dim); }
+.country-btn.active { color: var(--ink); border-color: var(--accent);
+  background: rgba(55,195,255,.18); font-weight: 700; }
