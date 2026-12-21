@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Soccer — 2 Player</title>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 <header>
   <h1>⚽ Soccer</h1>
-  <div id="build">BUILD V1</div>
+  <div id="build">BUILD V2</div>
 </header>
 
 <div id="scoreboard">
@@ -27,7 +27,7 @@
   <div id="overlay">
     <div id="panel">
       <h2 id="panel-title">Play soccer with a friend!</h2>
-      <p id="panel-msg">Move with the <b>arrow keys</b>. Kick with <b>Space</b>. Hold <b>Shift</b> to run fast.</p>
+      <p id="panel-msg">Move with the <b>arrow keys</b>. <b>Space</b> jumps, <b>X</b> kicks. Hold <b>Shift</b> to run fast.</p>
 
       <label id="name-row">Your name
         <input id="player-name" maxlength="12" placeholder="Player" autocomplete="off">
@@ -57,8 +57,9 @@
 
       <p id="status"></p>
       <p id="controls-help">
-        Online / vs Computer: <b>← ↑ ↓ →</b> move · <b>Space</b> kick · <b>Shift</b> sprint<br>
-        Same keyboard: Blue uses <b>W A S D</b> + <b>F</b> to kick · Red uses <b>← ↑ ↓ →</b> + <b>/</b> to kick
+        Online / vs Computer: <b>← ↑ ↓ →</b> move · <b>Space</b> jump · <b>X</b> kick · <b>Shift</b> sprint<br>
+        Jump, then kick in the air to head the ball!<br>
+        Same keyboard: Blue <b>W A S D</b> move, <b>F</b> kick, <b>G</b> jump · Red <b>← ↑ ↓ →</b> move, <b>/</b> kick, <b>.</b> jump
       </p>
     </div>
   </div>
@@ -71,11 +72,11 @@
     <button data-dir="down" class="dpad-btn" id="dpad-down">▼</button>
     <button data-dir="right" class="dpad-btn" id="dpad-right">▶</button>
   </div>
-  <button id="btn-kick">KICK</button>
+  <div id="touch-buttons"><button id="btn-jump">JUMP</button><button id="btn-kick">KICK</button></div>
 </div>
 
 <p id="hint">First to score the most goals in 2 minutes wins. Good luck!</p>
 
-<script src="game.js?v=1"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>

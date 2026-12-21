@@ -124,3 +124,12 @@ button.big:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,.
 #btn-kick:active { transform: translateY(4px); box-shadow: 0 3px 0 rgba(0,0,0,.35); }
 
 #hint { margin-top: 10px; opacity: .85; text-align: center; }
+
+#touch-buttons { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+#btn-jump {
+  width: 92px; height: 92px; border-radius: 50%; border: none; cursor: pointer;
+  background: radial-gradient(circle at 35% 30%, #bfe3ff, #3d8bfd);
+  color: #062a5e; font-size: 20px; font-weight: 900; touch-action: none;
+  box-shadow: 0 7px 0 rgba(0,0,0,.35);
+}
+#btn-jump:active { transform: translateY(4px); box-shadow: 0 3px 0 rgba(0,0,0,.35); }
