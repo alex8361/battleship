@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#0a1a2f" />
+<title>Battleship</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<!-- ================= LANDING ================= -->
+<section id="landing" class="screen">
+  <div class="landing-card">
+    <h1 class="title">⚓ BATTLESHIP</h1>
+    <p class="subtitle">Sink the enemy fleet. Classic 10×10 rules.</p>
+
+    <label class="field">
+      <span>Your name</span>
+      <input id="name" type="text" maxlength="16" placeholder="Sailor" autocomplete="off" />
+    </label>
+
+    <div class="landing-actions">
+      <button id="btn-create" class="btn btn-primary">Create a game</button>
+      <button id="btn-join" class="btn">Join a game</button>
+    </div>
+
+    <div id="join-box" class="join-box hidden">
+      <label class="field">
+        <span>Room code</span>
+        <input id="code" type="text" maxlength="4" placeholder="ABCD"
+               class="code-input" autocomplete="off" />
+      </label>
+      <button id="btn-join-go" class="btn btn-primary">Join</button>
+    </div>
+
+    <p id="landing-msg" class="msg"></p>
+    <p id="build-badge" class="build-badge"></p>
+  </div>
+</section>
+
+<!-- ================= LOBBY / WAITING ================= -->
+<section id="lobby" class="screen hidden">
+  <div class="lobby-card">
+    <p class="lobby-label">Room</p>
+    <div id="lobby-code" class="lobby-code">----</div>
+    <p class="lobby-hint">Share this code, or the link below, with your friend on the same Wi-Fi.</p>
+    <button id="lobby-copy" class="btn">Copy link</button>
+    <div id="lobby-wait" class="lobby-wait">
+      <span class="dot"></span> Waiting for a second player…
+    </div>
+  </div>
+</section>
+
+<!-- ================= GAME ================= -->
+<section id="game" class="screen hidden">
+  <header class="topbar">
+    <div class="tb-left">
+      <span class="tb-title">⚓ Battleship</span>
+      <span id="tb-phase" class="pill">—</span>
+    </div>
+    <div class="tb-mid" id="tb-turn">Waiting…</div>
+    <div class="tb-right">
+      <button id="btn-leave" class="btn btn-ghost">Leave</button>
+    </div>
+  </header>
+
+  <div class="game-grid">
+    <!-- MAIN: the two boards -->
+    <main class="board-area">
+      <div class="boards">
+        <figure class="board-figure">
+          <figcaption class="board-cap">
+            <span>🛡️ Your Fleet</span>
+            <span id="cap-own-sub" class="cap-sub"></span>
+          </figcaption>
+          <div id="own-board" class="board board--own"></div>
+        </figure>
+
+        <figure class="board-figure">
+          <figcaption class="board-cap">
+            <span>🎯 Enemy Waters</span>
+            <span id="cap-enemy-sub" class="cap-sub"></span>
+          </figcaption>
+          <div id="enemy-board" class="board board--enemy"></div>
+        </figure>
+      </div>
+
+      <!-- Placement controls (shown only while placing) -->
+      <div id="placement" class="placement hidden">
+        <div class="place-fleet" id="place-fleet"></div>
+        <div class="place-controls">
+          <button id="btn-orient" class="btn" title="Toggle orientation (R)">↻ Rotate: <b id="orient-label">Horizontal</b></button>
+          <button id="btn-random" class="btn">🎲 Random</button>
+          <button id="btn-clear" class="btn">🗑️ Clear</button>
+          <button id="btn-ready" class="btn btn-primary" disabled>⚓ Ready</button>
+        </div>
+        <p id="place-hint" class="place-hint">Click a cell to place your fleet. Ships can't touch.</p>
+      </div>
+
+      <!-- Result / banner overlay -->
+      <div id="banner" class="banner hidden"></div>
+    </main>
+
+    <!-- SIDE: rules + live status + log -->
+    <aside class="side">
+      <div class="panel panel--rules">
+        <h2>Rules of the game</h2>
+        <ul class="rules">
+          <li>Two fleets battle on a <b>10×10</b> grid. Columns <b>A–J</b>, rows <b>1–10</b>.</li>
+          <li>Take turns <b>firing one shot</b> at a coordinate (e.g. <b>B7</b>).</li>
+          <li>A <b>Hit</b> means you struck a ship. A <b>Miss</b> means open water.</li>
+          <li>Sink <b>all</b> of the enemy's ships to win. A ship is sunk when every one of its cells is hit.</li>
+          <li>Ships <b>cannot touch</b> — not even corner to corner.</li>
+        </ul>
+        <h3>The standard fleet</h3>
+        <ul class="fleet-list">
+          <li><span class="ship-dot"></span><b>Carrier</b> · 5 cells</li>
+          <li><span class="ship-dot"></span><b>Battleship</b> · 4 cells</li>
+          <li><span class="ship-dot"></span><b>Cruiser</b> · 3 cells</li>
+          <li><span class="ship-dot"></span><b>Submarine</b> · 3 cells</li>
+          <li><span class="ship-dot"></span><b>Destroyer</b> · 2 cells</li>
+        </ul>
+      </div>
+
+      <div class="panel panel--status">
+        <h2>Fleet status</h2>
+        <div class="status-col">
+          <h3>🛡️ Your fleet</h3>
+          <ul id="own-fleet" class="fleet-live"></ul>
+        </div>
+        <div class="status-col">
+          <h3>🎯 Enemy fleet</h3>
+          <ul id="enemy-fleet" class="fleet-live"></ul>
+        </div>
+      </div>
+
+      <div class="panel panel--log">
+        <h2>Battle log</h2>
+        <ul id="log" class="log"></ul>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<script src="/app.js?v=6"></script>
+</body>
+</html>
