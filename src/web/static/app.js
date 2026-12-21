@@ -77,7 +77,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v28";
+const BUILD = "v29";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1361,12 +1361,109 @@ function applyOceanTheme() {
   document.body.classList.toggle("ocean-sunset", ocean === "ocean-sunset");
   document.body.classList.toggle("ocean-night", ocean === "ocean-night");
 }
+
+/* --------------------- Daily wheel --------------------- */
+// One spin per day for 450 coins. The 6 item prizes are picked fresh
+// each day (seeded by the date, so they switch daily); 2 of 8 segments
+// are "Nothing". Winning an item you already own pays half its price.
+const WHEEL_COST = 450;
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+function seededRand(seedStr) {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) { h ^= seedStr.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+}
+function wheelPrizes() {
+  const rand = seededRand("wheel-" + todayKey());
+  const pool = SHOP_ITEMS.slice();
+  const picks = [];
+  while (picks.length < 6 && pool.length) {
+    picks.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]);
+  }
+  // 8 segments: items with Nothing sprinkled in (positions vary by day)
+  const segs = picks.map((it) => ({ item: it }));
+  segs.splice(Math.floor(rand() * 8), 0, { item: null });
+  segs.splice(Math.floor(rand() * 8), 0, { item: null });
+  return segs.slice(0, 8);
+}
+function wheelState() {
+  try { return JSON.parse(localStorage.getItem("bs-wheel") || "{}"); } catch (e) { return {}; }
+}
+function wheelSpunToday() { return wheelState().date === todayKey(); }
+const WHEEL_COLORS = ["#e2542e","#2e86e2","#37b24d","#f2b705","#7d3ff2","#e23e8c","#12b5a5","#5d7183"];
+function wheelHTML() {
+  const segs = wheelPrizes();
+  const spun = wheelSpunToday();
+  const coins = getCoins();
+  const wedges = segs.map((s, i) => {
+    const a0 = i * 45, a1 = a0 + 45;
+    const p = (ang, r) => [100 + r * Math.sin(ang * Math.PI / 180), 100 - r * Math.cos(ang * Math.PI / 180)];
+    const [x0, y0] = p(a0, 96), [x1, y1] = p(a1, 96);
+    const [tx, ty] = p(a0 + 22.5, 62);
+    const label = s.item ? s.item.name.replace(/^[^A-Za-z]+/, "").split(" ").slice(0, 2).join(" ") : "Nothing";
+    return `<path d="M100 100 L${x0} ${y0} A96 96 0 0 1 ${x1} ${y1} Z" fill="${s.item ? WHEEL_COLORS[i] : "#3a4450"}" stroke="#0d2138" stroke-width="2"/>` +
+      `<text x="${tx}" y="${ty}" fill="#fff" font-size="10.5" font-weight="700" text-anchor="middle" transform="rotate(${a0 + 22.5} ${tx} ${ty})">${label}</text>` +
+      (s.item ? `<text x="${p(a0 + 22.5, 82)[0]}" y="${p(a0 + 22.5, 82)[1]}" fill="#ffe9a8" font-size="9" text-anchor="middle" transform="rotate(${a0 + 22.5} ${p(a0 + 22.5, 82)[0]} ${p(a0 + 22.5, 82)[1]})">${s.item.price}🪙</text>` : "");
+  }).join("");
+  const disabled = spun || coins < WHEEL_COST ? " disabled" : "";
+  const btnLabel = spun ? "🎡 Spun today — come back tomorrow" : `🎡 Spin · ${WHEEL_COST} 🪙`;
+  return `<div class="daily-wheel"><h3>🎡 Daily Wheel</h3>` +
+    `<p class="shop-hint">One spin per day. Prizes change every day — but 2 segments win nothing!</p>` +
+    `<div class="wheel-wrap"><div class="wheel-pointer">▼</div>` +
+    `<svg id="wheel-svg" viewBox="0 0 200 200" width="220" height="220">${wedges}<circle cx="100" cy="100" r="17" fill="#0d2138" stroke="#ffd75e" stroke-width="3"/><text x="100" y="106" font-size="15" text-anchor="middle">⚓</text></svg></div>` +
+    `<button class="btn btn-primary" id="btn-wheel-spin"${disabled}>${btnLabel}</button>` +
+    `<p class="wheel-result" id="wheel-result">${spun && wheelState().result ? wheelState().result : ""}</p></div>`;
+}
+function spinWheel() {
+  if (wheelSpunToday() || getCoins() < WHEEL_COST) return;
+  const segs = wheelPrizes();
+  const idx = Math.floor(Math.random() * 8);
+  const prize = segs[idx].item;
+  setCoins(getCoins() - WHEEL_COST);
+  try { localStorage.setItem("bs-wheel", JSON.stringify({ date: todayKey(), result: "Spinning…" })); } catch (e) {}
+  renderShop();
+  const svg = document.querySelector("#wheel-svg");
+  const btn = document.querySelector("#btn-wheel-spin");
+  if (btn) btn.disabled = true;
+  // Land segment idx under the top pointer: rotate so its center is at top.
+  const target = 360 * 6 - (idx * 45 + 22.5) + (Math.random() * 24 - 12);
+  if (svg && svg.style) {
+    svg.style.transition = "transform 4.2s cubic-bezier(.12,.8,.08,1)";
+    svg.style.transform = `rotate(${target}deg)`;
+  }
+  setTimeout(() => {
+    let msg;
+    if (!prize) {
+      msg = "😢 Nothing this time. Come back tomorrow!";
+    } else {
+      const shop = loadShop();
+      shop.owned = shop.owned || [];
+      if (shop.owned.includes(prize.id)) {
+        const refund = Math.floor(prize.price / 2);
+        setCoins(getCoins() + refund);
+        msg = `🎉 You won ${prize.name} — already owned, so +${refund} coins!`;
+      } else {
+        shop.owned.push(prize.id);
+        saveShop(shop);
+        msg = `🎉 You won ${prize.name} (worth ${prize.price} coins)! Equip it below.`;
+      }
+    }
+    try { localStorage.setItem("bs-wheel", JSON.stringify({ date: todayKey(), result: msg })); } catch (e) {}
+    renderShop();
+    renderEmojiBar();
+    render();
+  }, 4400);
+}
+
 function renderShop() {
   const box = document.querySelector("#shop");
   if (!box) return;
   const shop = loadShop();
   const coins = getCoins();
-  box.innerHTML = `<h2>🪙 ${coins} coins</h2><p class="shop-hint">Win a match to earn 50 coins.</p>` +
+  box.innerHTML = `<h2>🪙 ${coins} coins</h2><p class="shop-hint">Win a match to earn 50 coins.</p>` + wheelHTML() +
     SHOP_ITEMS.map((it) => {
       const owned = (shop.owned || []).includes(it.id);
       const equipped = shop[it.kind] === it.id;
@@ -1376,6 +1473,8 @@ function renderShop() {
         `<button class="btn shop-btn" data-item="${it.id}"${disabled}>${label}</button></div>`;
     }).join("");
   renderFlagEditor(box);
+  const wheelBtn = box.querySelector ? box.querySelector("#btn-wheel-spin") : null;
+  if (wheelBtn) wheelBtn.addEventListener("click", spinWheel);
   if (!box.querySelectorAll) return;
   box.querySelectorAll(".shop-btn").forEach((btn) => {
     btn.addEventListener("click", () => {

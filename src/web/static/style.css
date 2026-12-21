@@ -580,3 +580,13 @@ body.screen-shake { animation: screen-shake .55s linear; }
 /* hit but bomb has not landed yet: scorch mark, no fire */
 .cell.hit-unlit { background: radial-gradient(circle, rgba(255,243,176,.95) 0 18%, rgba(255,138,61,.9) 42%, rgba(214,60,20,.55) 68%, transparent 78%); z-index: 6; }
 .cell.sink-unlit { background: radial-gradient(circle, rgba(255,200,160,.85) 0 16%, rgba(200,50,30,.6) 45%, transparent 72%); z-index: 6; }
+
+/* daily wheel */
+.daily-wheel { text-align: center; padding: 12px 0 16px; margin-bottom: 8px;
+  border-bottom: 1px dashed rgba(140,180,210,.25); }
+.daily-wheel h3 { margin: 0 0 4px; }
+.wheel-wrap { position: relative; display: inline-block; margin: 6px 0 10px; }
+.wheel-pointer { position: absolute; left: 50%; top: -8px; transform: translateX(-50%);
+  z-index: 2; font-size: 26px; color: #ffd75e; text-shadow: 0 2px 6px rgba(0,0,0,.7); }
+#wheel-svg { display: block; filter: drop-shadow(0 8px 18px rgba(0,0,0,.5)); }
+.wheel-result { min-height: 20px; font-weight: 700; font-size: 14px; margin: 8px 0 0; }
