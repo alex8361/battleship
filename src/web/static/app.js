@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v22";
+const BUILD = "v23";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -594,6 +594,11 @@ function handleMessage(msg) {
     case "join":
       // Guest side is settled in joinRoom; here only the host acts.
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
+      break;
+    case "chat":
+      if (typeof msg.text === "string" && msg.text.trim()) {
+        addChatMessage(STATE.opponentName || "Opponent", msg.text.slice(0, 200), false);
+      }
       break;
     case "emoji":
       if (typeof msg.emoji === "string" && msg.emoji.length <= 8) showFloatingEmoji(msg.emoji, false);
@@ -1242,6 +1247,30 @@ function renderShop() {
   });
 }
 
+/* --------------------- Chat with opponent --------------------- */
+function addChatMessage(who, text, mine) {
+  const log = document.querySelector("#chat-log");
+  if (!log || !document.createElement) return;
+  const li = document.createElement("li");
+  li.className = "chat-msg" + (mine ? " chat-mine" : " chat-theirs");
+  const name = document.createElement("b");
+  name.textContent = who + ": ";
+  li.appendChild(name);
+  li.appendChild(document.createTextNode(text));
+  log.appendChild(li);
+  while (log.children && log.children.length > 100) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+}
+function sendChat() {
+  const input = document.querySelector("#chat-input");
+  if (!input) return;
+  const text = (input.value || "").trim().slice(0, 200);
+  if (!text) return;
+  input.value = "";
+  addChatMessage(STATE.name || "You", text, true);
+  send({ type: "chat", text });
+}
+
 /* ------------------------- Sound effects ------------------------- */
 // Synthesized with WebAudio: no audio files needed.
 let audioCtx = null;
@@ -1658,6 +1687,12 @@ els.btnCopy.addEventListener("click", async () => {
   }
 });
 
+const btnChatSend = document.querySelector("#btn-chat-send");
+if (btnChatSend) btnChatSend.addEventListener("click", sendChat);
+const chatInput = document.querySelector("#chat-input");
+if (chatInput) chatInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") sendChat();
+});
 const btnShopSide = document.querySelector("#btn-shop-side");
 if (btnShopSide) btnShopSide.addEventListener("click", openShopOverlay);
 const btnShopClose = document.querySelector("#btn-shop-close");
