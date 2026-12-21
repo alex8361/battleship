@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Soccer — 2 Player</title>
+<link rel="stylesheet" href="style.css?v=1">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>⚽ Soccer</h1>
+  <div id="build">BUILD V1</div>
+</header>
+
+<div id="scoreboard">
+  <div class="team blue"><span id="name-blue">Blue</span><strong id="score-blue">0</strong></div>
+  <div id="clock">2:00</div>
+  <div class="team red"><strong id="score-red">0</strong><span id="name-red">Red</span></div>
+</div>
+
+<div id="wrap">
+  <canvas id="game" width="960" height="600"></canvas>
+
+  <div id="banner" class="hidden"></div>
+
+  <div id="overlay">
+    <div id="panel">
+      <h2 id="panel-title">Play soccer with a friend!</h2>
+      <p id="panel-msg">Move with the <b>arrow keys</b>. Kick with <b>Space</b>. Hold <b>Shift</b> to run fast.</p>
+
+      <label id="name-row">Your name
+        <input id="player-name" maxlength="12" placeholder="Player" autocomplete="off">
+      </label>
+
+      <div id="menu-buttons">
+        <button id="btn-create" class="big blue-btn">🌐 Create online game</button>
+        <div id="join-row">
+          <input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+          <button id="btn-join" class="big red-btn">Join game</button>
+        </div>
+        <button id="btn-cpu" class="big green-btn">🤖 Play vs Computer</button>
+        <button id="btn-local" class="big orange-btn">⌨️ 2 Players, Same Keyboard</button>
+      </div>
+
+      <div id="lobby" class="hidden">
+        <p>Share this code with your friend:</p>
+        <div id="room-code">----</div>
+        <button id="btn-copy" class="big green-btn">📋 Copy invite link</button>
+        <p id="lobby-msg">Waiting for your friend to join…</p>
+      </div>
+
+      <div id="end-buttons" class="hidden">
+        <button id="btn-rematch" class="big green-btn">🔁 Play again</button>
+        <button id="btn-menu" class="big orange-btn">🏠 Main menu</button>
+      </div>
+
+      <p id="status"></p>
+      <p id="controls-help">
+        Online / vs Computer: <b>← ↑ ↓ →</b> move · <b>Space</b> kick · <b>Shift</b> sprint<br>
+        Same keyboard: Blue uses <b>W A S D</b> + <b>F</b> to kick · Red uses <b>← ↑ ↓ →</b> + <b>/</b> to kick
+      </p>
+    </div>
+  </div>
+</div>
+
+<div id="touch-controls">
+  <div id="dpad">
+    <button data-dir="up" class="dpad-btn" id="dpad-up">▲</button>
+    <button data-dir="left" class="dpad-btn" id="dpad-left">◀</button>
+    <button data-dir="down" class="dpad-btn" id="dpad-down">▼</button>
+    <button data-dir="right" class="dpad-btn" id="dpad-right">▶</button>
+  </div>
+  <button id="btn-kick">KICK</button>
+</div>
+
+<p id="hint">First to score the most goals in 2 minutes wins. Good luck!</p>
+
+<script src="game.js?v=1"></script>
+</body>
+</html>
