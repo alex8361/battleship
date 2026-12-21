@@ -52,6 +52,7 @@ const STATE = {
   ownShipHits: {},            // ship name -> hits taken
   enemyShots: new Map(),      // "r,c" -> "miss" | "hit" | "sink"
   enemyShipHits: {},          // enemy ship name -> hits we have scored
+  enemySunkShips: {},         // enemy ship name -> cells, once sunk
   // PeerJS plumbing
   peer: null,
   conn: null,
@@ -70,7 +71,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v9";
+const BUILD = "v10";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -698,6 +699,7 @@ function onShotResult(msg) {
       : Math.min(def.length, (STATE.enemyShipHits[msg.shipName] || 0) + 1);
   }
   if (msg.outcome === "sink" && Array.isArray(msg.cells)) {
+    if (msg.shipName) STATE.enemySunkShips[msg.shipName] = msg.cells;
     for (const cell of msg.cells) {
       if (Array.isArray(cell) && inBounds(cell[0], cell[1])) {
         STATE.enemyShots.set(cell[0] + "," + cell[1], "sink");
@@ -733,6 +735,7 @@ function resetRound(round) {
   STATE.ownShipHits = {};
   STATE.enemyShots = new Map();
   STATE.enemyShipHits = {};
+  STATE.enemySunkShips = {};
   refreshChips();
   setPlaceHint("Click a cell to place your fleet. Ships can't touch.");
 }
@@ -859,6 +862,80 @@ function renderBoards(s) {
   els.capEnemySub.textContent = `${enemySunk}/${FLEET.length} enemy ships sunk`;
 }
 
+
+/* --------------------- 3D ship artwork (SVG) --------------------- */
+// Solid-filled top-down warships. No gradient paint servers: solid fills
+// render identically everywhere and never look hollow/transparent.
+// The submarine is the exception: only its sail floats above the ocean,
+// the hull stays transparent under the water.
+function shipSVG(name, length) {
+  const L = length * 100;
+  const hull = `<path d="M6 22 Q2 50 6 78 L${L - 78} 88 Q${L - 18} 76 ${L - 2} 50 Q${L - 18} 24 ${L - 78} 12 Z" fill="#8fa9bc" stroke="#16222e" stroke-width="6"/>`;
+  const waterline = `<path d="M8 74 L${L - 80} 84 Q${L - 24} 74 ${L - 6} 54" fill="none" stroke="#7e2a22" stroke-width="5"/>`;
+  const deck = `<path d="M16 28 L${L - 84} 20 Q${L - 34} 30 ${L - 18} 50 Q${L - 34} 70 ${L - 84} 80 L16 72 Q10 50 16 28Z" fill="#748ea3"/>`;
+  const turret = (x, sc = 1, ang = 0) =>
+    `<g transform="translate(${x} 50) rotate(${ang}) scale(${sc})"><rect x="8" y="-3" width="34" height="6" rx="3" fill="#223140"/><rect x="8" y="-11" width="30" height="5" rx="2.5" fill="#2c3f52"/><circle r="17" fill="#6d869c" stroke="#243646" stroke-width="2"/><circle r="6" fill="#42586c"/></g>`;
+  const block = (x, w, h = 34) =>
+    `<g><rect x="${x}" y="${50 - h / 2}" width="${w}" height="${h}" rx="5" fill="#5b7489" stroke="#31465c" stroke-width="2"/><rect x="${x + 5}" y="${50 - h / 2 + 6}" width="${w - 10}" height="7" fill="#22384e"/><rect x="${x + w / 2 - 3}" y="${50 - h / 2 - 12}" width="6" height="14" fill="#42586c"/></g>`;
+  const funnel = (x) =>
+    `<g><ellipse cx="${x}" cy="50" rx="15" ry="11" fill="#394c5f"/><ellipse cx="${x}" cy="47" rx="11" ry="7" fill="#101c28"/></g>`;
+  let body = "";
+  if (name === "Carrier") {
+    body = `<rect x="8" y="14" width="${L - 16}" height="72" rx="16" fill="#8fa9bc" stroke="#16222e" stroke-width="6"/>` +
+      `<rect x="16" y="20" width="${L - 32}" height="60" rx="10" fill="#2c4154"/>` +
+      `<line x1="24" y1="50" x2="${L - 40}" y2="50" stroke="#f2f6f9" stroke-width="4" stroke-dasharray="26 16"/>` +
+      `<line x1="30" y1="30" x2="${L - 90}" y2="70" stroke="#ffd75e" stroke-width="3"/>` +
+      `<g transform="translate(${L - 120} 22)"><rect width="54" height="26" rx="5" fill="#5b7489" stroke="#31465c" stroke-width="2"/><rect x="8" y="5" width="38" height="8" fill="#22384e"/><rect x="22" y="-12" width="7" height="14" fill="#42586c"/></g>` +
+      `<g fill="#93aabe" stroke="#42586c"><path d="M90 34 l26 6 -26 6 -6 -6z"/><path d="M170 62 l26 6 -26 6 -6 -6z"/><path d="M300 34 l26 6 -26 6 -6 -6z"/></g>`;
+  } else if (name === "Submarine") {
+    body = `<ellipse cx="${L / 2}" cy="50" rx="${L / 2 - 6}" ry="27" fill="#9fd4f2" fill-opacity="0.30" stroke="#cfeafb" stroke-opacity="0.55" stroke-width="3"/>` +
+      `<g><rect x="${L / 2 - 28}" y="30" width="56" height="40" rx="12" fill="#42586c" stroke="#16222e" stroke-width="3"/><rect x="${L / 2 - 4}" y="16" width="7" height="20" fill="#31465c"/><rect x="${L / 2 - 4}" y="16" width="20" height="6" fill="#31465c"/></g>`;
+  } else if (name === "Battleship") {
+    body = hull + waterline + deck + turret(74) + turret(150, .92) + block(205, 74, 42) + funnel(305) + block(330, 54) + turret(L - 118, .95, 180);
+  } else if (name === "Cruiser") {
+    body = hull + waterline + deck + turret(70) + block(128, 62, 38) + funnel(218) + turret(L - 72, .9, 180);
+  } else {
+    body = hull + waterline + deck + turret(62, .88) + block(112, 48) + turret(L - 58, .85, 180);
+  }
+  return `<svg viewBox="0 0 ${L} 100" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`;
+}
+
+// Overlay one ship graphic on a board at (row, col). Sunk ships fade.
+function addShipOverlay(container, name, length, row, col, orientation, sunk) {
+  const el = document.createElement("div");
+  el.className = "ship3d" + (sunk ? " ship3d--sunk" : "");
+  el.style.left = `calc(26px + ${col} * var(--cell))`;
+  el.style.top = `calc(26px + ${row} * var(--cell))`;
+  el.style.width = `calc(${length} * var(--cell))`;
+  el.style.height = "var(--cell)";
+  if (orientation === "vertical") {
+    el.style.transform = "rotate(90deg)";
+    el.style.transformOrigin = "calc(var(--cell) / 2) calc(var(--cell) / 2)";
+  }
+  el.innerHTML = shipSVG(name, length);
+  container.appendChild(el);
+}
+
+function renderShipOverlays(container, isEnemy) {
+  if (!isEnemy) {
+    for (const f of FLEET) {
+      const p = STATE.placed[f.name];
+      if (!p) continue;
+      const sunk = (STATE.ownShipHits[f.name] || 0) >= f.length;
+      addShipOverlay(container, f.name, f.length, p.row, p.col, p.orientation, sunk);
+    }
+  } else {
+    for (const f of FLEET) {
+      const cells = STATE.enemySunkShips[f.name];
+      if (!Array.isArray(cells) || !cells.length) continue;
+      const sorted = [...cells].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const vertical = sorted.length > 1 && sorted[0][1] === sorted[1][1];
+      addShipOverlay(container, f.name, f.length, sorted[0][0], sorted[0][1],
+        vertical ? "vertical" : "horizontal", true);
+    }
+  }
+}
+
 function renderGrid(container, grid, isEnemy, s, shootable) {
   container.innerHTML = "";
   // corner
@@ -896,6 +973,7 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
       container.appendChild(cell);
     }
   }
+  renderShipOverlays(container, isEnemy);
 }
 
 function renderFleetStatus(s) {
