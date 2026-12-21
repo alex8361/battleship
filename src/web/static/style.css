@@ -176,20 +176,31 @@ input[type="text"]:focus { border-color: var(--accent); }
   padding: 4px;
   box-shadow: 0 36px 36px rgba(0, 20, 40, 0.48), inset 0 0 70px rgba(0, 25, 55, 0.6);
   position: relative;
+  overflow: hidden; /* waves clip exactly at the board edge (column J) */
+  width: max-content;
   transform: rotateX(38deg);
   transform-origin: center center;
   margin: -34px 0;
 }
 /* moving wave crests */
 .board::before {
-  content: ""; position: absolute; inset: -40px; z-index: 0; pointer-events: none;
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  border-radius: inherit;
   background:
     repeating-radial-gradient(ellipse 90px 22px at 30px 18px, transparent 0 34px, rgba(190,235,255,.34) 36px 39px, transparent 42px 72px),
     repeating-radial-gradient(ellipse 120px 28px at 90px 44px, transparent 0 46px, rgba(255,255,255,.20) 48px 51px, transparent 54px 96px);
   background-size: 150px 64px, 190px 82px;
   animation: wave-drift 5.5s linear infinite;
 }
-@keyframes wave-drift { from { transform: translate(0,0); } to { transform: translate(150px,64px); } }
+@keyframes wave-drift {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 150px 64px, 190px 82px; }
+}
+/* both boards exactly the same size */
+.board--enemy, .board--own { --cell: 38px; }
+@media (max-width: 480px) {
+  .board--enemy, .board--own { --cell: calc((100vw - 84px) / 10); }
+}
 .board > * { position: relative; z-index: 1; }
 /* solid 3D ship overlays */
 .ship3d {
