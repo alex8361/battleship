@@ -326,3 +326,32 @@ input[type="text"]:focus { border-color: var(--accent); }
 /* build badge: confirms which app.js is actually loaded */
 .build-badge { margin-top: 14px; font-size: 11px; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--ink-dim); opacity: 0.6; text-align: center; }
+
+/* bomb impact: 1s explosion/splash where a shot lands */
+.bomb-impact {
+  position: absolute; z-index: 9; pointer-events: none;
+  width: var(--cell); height: var(--cell);
+  display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--cell) * 1.15); line-height: 1;
+  animation: bomb-boom 1s ease-out forwards;
+  filter: drop-shadow(0 4px 10px rgba(255,140,40,.8));
+}
+@keyframes bomb-boom {
+  0% { transform: translateY(-46px) scale(.45); opacity: 0; }
+  28% { transform: translateY(0) scale(1.25); opacity: 1; }
+  55% { transform: scale(1.7); opacity: 1; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+/* fire burning on hit ship cells */
+.cell.hit::after, .cell.sink::after {
+  content: "🔥"; position: absolute; inset: 0; z-index: 7;
+  display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--cell) * .72); line-height: 1; pointer-events: none;
+  animation: flame-flicker .38s ease-in-out infinite alternate;
+  filter: drop-shadow(0 2px 6px rgba(255,110,20,.9));
+}
+.cell.sink::after { animation-duration: .55s; opacity: .9; }
+@keyframes flame-flicker {
+  from { transform: scale(.88) rotate(-3deg); }
+  to { transform: scale(1.12) rotate(3deg); }
+}

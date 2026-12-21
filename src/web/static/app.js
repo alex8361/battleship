@@ -53,6 +53,8 @@ const STATE = {
   enemyShots: new Map(),      // "r,c" -> "miss" | "hit" | "sink"
   enemyShipHits: {},          // enemy ship name -> hits we have scored
   enemySunkShips: {},         // enemy ship name -> cells, once sunk
+  lastIncoming: null,         // {r,c,outcome,at} for bomb animation
+  lastOutgoing: null,
   // PeerJS plumbing
   peer: null,
   conn: null,
@@ -71,7 +73,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v10";
+const BUILD = "v11";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -647,6 +649,10 @@ function onIncomingShot(msg) {
     return;
   }
   const res = resolveIncomingShot(r, c);
+  if (res.outcome !== "invalid") {
+    STATE.lastIncoming = { r, c, outcome: res.outcome, at: Date.now() };
+    setTimeout(() => { if (STATE.lastIncoming && Date.now() - STATE.lastIncoming.at >= 1000) { STATE.lastIncoming = null; render(); } }, 1050);
+  }
   send({ type: "result", r, c, outcome: res.outcome,
          shipName: res.shipName, cells: res.cells, round: STATE.round });
   if (res.outcome === "invalid") return;
@@ -692,6 +698,8 @@ function onShotResult(msg) {
   }
 
   STATE.enemyShots.set(r + "," + c, msg.outcome);
+  STATE.lastOutgoing = { r, c, outcome: msg.outcome, at: Date.now() };
+  setTimeout(() => { if (STATE.lastOutgoing && Date.now() - STATE.lastOutgoing.at >= 1000) { STATE.lastOutgoing = null; render(); } }, 1050);
   if (msg.shipName && FLEET.some((f) => f.name === msg.shipName)) {
     const def = FLEET.find((f) => f.name === msg.shipName);
     STATE.enemyShipHits[msg.shipName] = msg.outcome === "sink"
@@ -974,6 +982,15 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
     }
   }
   renderShipOverlays(container, isEnemy);
+  const bomb = isEnemy ? STATE.lastOutgoing : STATE.lastIncoming;
+  if (bomb && Date.now() - bomb.at < 1000) {
+    const el = document.createElement("div");
+    el.className = "bomb-impact bomb-impact--" + bomb.outcome;
+    el.style.left = `calc(26px + ${bomb.c} * var(--cell))`;
+    el.style.top = `calc(26px + ${bomb.r} * var(--cell))`;
+    el.textContent = bomb.outcome === "miss" ? "💦" : "💥";
+    container.appendChild(el);
+  }
 }
 
 function renderFleetStatus(s) {
