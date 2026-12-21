@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v25";
+const BUILD = "v26";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1094,6 +1094,11 @@ function weaponSVG(weapon) {
   if (weapon === "weapon-missile") return `<svg width="92" height="36" viewBox="0 0 86 34"><g class="weapon-flame"><path d="M14 17 L0 10 L4 17 L0 24 Z" fill="#ffcf4d"/><path d="M14 17 L5 13 L8 17 L5 21 Z" fill="#ff7a2f"/></g><path d="M16 8 L20 2 L28 8 Z" fill="#c0392b"/><path d="M16 26 L20 32 L28 26 Z" fill="#c0392b"/><rect x="14" y="9" width="46" height="16" rx="7" fill="#dfe6ec"/><rect x="14" y="9" width="46" height="6" rx="3" fill="#ffffff"/><path d="M58 9 Q82 17 58 25 Z" fill="#e74c3c"/><rect x="34" y="9" width="6" height="16" fill="#2c3e50"/><circle cx="48" cy="17" r="3.4" fill="#2c3e50"/></svg>`;
   if (weapon === "weapon-torpedo") return `<svg width="86" height="28" viewBox="0 0 80 26"><path d="M8 13 L2 5 L14 8 Z" fill="#7f8c9b"/><path d="M8 13 L2 21 L14 18 Z" fill="#7f8c9b"/><rect x="10" y="7" width="48" height="12" rx="6" fill="#95a5b5"/><rect x="10" y="7" width="48" height="5" rx="2.5" fill="#cfd9e2"/><path d="M56 7 Q78 13 56 19 Z" fill="#e67e22"/><rect x="26" y="7" width="5" height="12" fill="#34495e"/></svg>`;
   if (weapon === "weapon-nuke") return `<svg width="82" height="44" viewBox="0 0 76 40"><path d="M12 20 L2 6 L18 12 Z" fill="#5d6d7e"/><path d="M12 20 L2 34 L18 28 Z" fill="#5d6d7e"/><ellipse cx="42" cy="20" rx="30" ry="14" fill="#3f4c59"/><ellipse cx="42" cy="15" rx="26" ry="8" fill="#5d7183"/><path d="M66 10 Q76 20 66 30 Q60 20 66 10Z" fill="#2c3844"/><text x="35" y="27" font-size="16" fill="#ffd75e">☢</text></svg>`;
+  if (weapon === "weapon-cannon") return `<svg width="52" height="52" viewBox="0 0 52 52"><circle cx="26" cy="26" r="19" fill="#232a31"/><ellipse cx="19" cy="18" rx="8" ry="5" fill="#5d6d7e"/><path d="M26 8 Q30 0 38 2" stroke="#8a6d3b" stroke-width="3" fill="none"/><circle cx="39" cy="2" r="3.4" fill="#ffcf4d"/></svg>`;
+  if (weapon === "weapon-rocket") return `<svg width="96" height="64" viewBox="0 0 96 64">${[6,24,42].map((y,i)=>`<g transform="translate(${i*7},${y})"><path d="M14 8 L0 3 L4 8 L0 13 Z" fill="#ffcf4d"/><path d="M16 2 L20 -2 L26 2 Z" fill="#7d3c98"/><path d="M16 14 L20 18 L26 14 Z" fill="#7d3c98"/><rect x="14" y="2" width="42" height="12" rx="6" fill="#e8e2f2"/><path d="M54 2 Q76 8 54 14 Z" fill="#7d3c98"/><rect x="32" y="2" width="5" height="12" fill="#4a235a"/></g>`).join("")}</svg>`;
+  if (weapon === "weapon-shark") return `<svg width="92" height="40" viewBox="0 0 92 40"><path d="M14 20 L2 8 L20 14 Z" fill="#5d7d94"/><path d="M14 20 L2 32 L20 26 Z" fill="#5d7d94"/><ellipse cx="48" cy="20" rx="36" ry="13" fill="#7fa3bc"/><ellipse cx="50" cy="25" rx="30" ry="7" fill="#eaf2f8"/><path d="M42 9 L52 -2 L58 10 Z" fill="#5d7d94"/><circle cx="74" cy="16" r="3" fill="#10222f"/><path d="M66 27 L70 31 L74 27 L78 31 L82 26" stroke="#fff" stroke-width="2.4" fill="none"/></svg>`;
+  if (weapon === "weapon-plasma") return `<svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" fill="#7d3ff2" opacity=".45"/><circle cx="29" cy="29" r="17" fill="#a86bff"/><circle cx="29" cy="29" r="10" fill="#e6d4ff"/><circle cx="24" cy="23" r="4" fill="#ffffff"/></svg>`;
+  if (weapon === "weapon-railgun") return `<svg width="104" height="24" viewBox="0 0 104 24"><path d="M0 12 L64 12" stroke="#7ce7ff" stroke-width="3"/><path d="M10 6 L58 12 L10 18" stroke="#bffcff" stroke-width="2" fill="none" opacity=".8"/><path d="M62 5 L100 12 L62 19 L70 12 Z" fill="#dff9ff"/><path d="M70 8 L92 12 L70 16 Z" fill="#37b6ff"/></svg>`;
   // default artillery shell
   return `<svg width="64" height="26" viewBox="0 0 64 26"><path d="M10 13 L2 6 L14 9 Z" fill="#8a6d3b"/><path d="M10 13 L2 20 L14 17 Z" fill="#8a6d3b"/><rect x="10" y="8" width="34" height="10" rx="5" fill="#b08d4f"/><rect x="10" y="8" width="34" height="4" rx="2" fill="#d9bc7f"/><path d="M42 8 Q62 13 42 18 Z" fill="#6e5636"/><rect x="20" y="8" width="4" height="10" fill="#5d4a2a"/></svg>`;
 }
@@ -1125,7 +1130,7 @@ function firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon) {
   const cx = rect.width / 2, cy = Math.min(rect.height / 2, window.innerHeight / 2);
   const S = 1.9;
   const cam = (x, y) => `translate(${cx - S * x}px, ${cy - S * y}px) scale(${S})`;
-  const arc = weapon !== "weapon-torpedo" && weapon !== "weapon-laser";
+  const arc = !["weapon-torpedo","weapon-laser","weapon-shark","weapon-railgun"].includes(weapon);
   const lift = arc ? Math.max(90, Math.abs(ty - fy) * 0.35) : 0;
   const pt = (t) => ({
     x: fx + (tx - fx) * t,
@@ -1165,7 +1170,7 @@ function firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon) {
   const proj = document.createElement("div");
   proj.className = "weapon-projectile" + (weapon === "weapon-nuke" ? " weapon-projectile--nuke" : "");
   proj.innerHTML = weaponSVG(weapon) +
-    (weapon === "weapon-torpedo" ? `<span class="torpedo-wake"></span>` :
+    ((weapon === "weapon-torpedo" || weapon === "weapon-shark") ? `<span class="torpedo-wake"></span>` :
      `<span class="weapon-smoke"></span><span class="weapon-smoke weapon-smoke--2"></span>`);
   proj.style.left = fx + "px";
   proj.style.top = fy + "px";
@@ -1258,6 +1263,11 @@ const SHOP_ITEMS = [
   { id: "weapon-torpedo", kind: "weapon", name: "Torpedo Tubes", price: 200, desc: "Torpedoes skim across the water" },
   { id: "weapon-laser",   kind: "weapon", name: "Laser Cannon",  price: 400, desc: "A laser beam blasts the target" },
   { id: "weapon-nuke",    kind: "weapon", name: "☢️ Nuclear Bombs", price: 600, desc: "Every shot is a mini nuke" },
+  { id: "weapon-cannon",  kind: "weapon", name: "💣 Cannonballs", price: 100, desc: "Old-school black cannonballs" },
+  { id: "weapon-rocket",  kind: "weapon", name: "🚀 Rocket Barrage", price: 300, desc: "Three rockets fly together" },
+  { id: "weapon-shark",   kind: "weapon", name: "🦈 Shark Torpedo", price: 350, desc: "A shark torpedo hunts the target" },
+  { id: "weapon-plasma",  kind: "weapon", name: "🔮 Plasma Cannon", price: 500, desc: "A glowing plasma ball" },
+  { id: "weapon-railgun", kind: "weapon", name: "⚡ Railgun", price: 800, desc: "A lightning-fast railgun slug" },
   { id: "flag-custom",    kind: "flag",   name: "🎨 Make Your Own Flag", price: 250, desc: "Design your own flag and fleet colors" },
   { id: "emoji-faces",    kind: "emoji",  name: "😀 Emoji Pack: Faces",  price: 200, desc: "10 face emojis to use in game" },
   { id: "emoji-sea",      kind: "emoji",  name: "⚓ Emoji Pack: Sea",    price: 200, desc: "10 ocean emojis to use in game" },
