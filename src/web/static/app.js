@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v23";
+const BUILD = "v24";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1089,12 +1089,112 @@ function ownBattleshipCell() {
   const p = STATE.placed["Battleship"] || Object.values(STATE.placed)[0];
   return p ? [p.row, p.col] : [5, 5];
 }
-// A bomb arcs out of your battleship and lands on the target cell.
+// Realistic drawn weapons (solid fills only, no gradients in SVG).
+function weaponSVG(weapon) {
+  if (weapon === "weapon-missile") return `<svg width="92" height="36" viewBox="0 0 86 34"><g class="weapon-flame"><path d="M14 17 L0 10 L4 17 L0 24 Z" fill="#ffcf4d"/><path d="M14 17 L5 13 L8 17 L5 21 Z" fill="#ff7a2f"/></g><path d="M16 8 L20 2 L28 8 Z" fill="#c0392b"/><path d="M16 26 L20 32 L28 26 Z" fill="#c0392b"/><rect x="14" y="9" width="46" height="16" rx="7" fill="#dfe6ec"/><rect x="14" y="9" width="46" height="6" rx="3" fill="#ffffff"/><path d="M58 9 Q82 17 58 25 Z" fill="#e74c3c"/><rect x="34" y="9" width="6" height="16" fill="#2c3e50"/><circle cx="48" cy="17" r="3.4" fill="#2c3e50"/></svg>`;
+  if (weapon === "weapon-torpedo") return `<svg width="86" height="28" viewBox="0 0 80 26"><path d="M8 13 L2 5 L14 8 Z" fill="#7f8c9b"/><path d="M8 13 L2 21 L14 18 Z" fill="#7f8c9b"/><rect x="10" y="7" width="48" height="12" rx="6" fill="#95a5b5"/><rect x="10" y="7" width="48" height="5" rx="2.5" fill="#cfd9e2"/><path d="M56 7 Q78 13 56 19 Z" fill="#e67e22"/><rect x="26" y="7" width="5" height="12" fill="#34495e"/></svg>`;
+  if (weapon === "weapon-nuke") return `<svg width="82" height="44" viewBox="0 0 76 40"><path d="M12 20 L2 6 L18 12 Z" fill="#5d6d7e"/><path d="M12 20 L2 34 L18 28 Z" fill="#5d6d7e"/><ellipse cx="42" cy="20" rx="30" ry="14" fill="#3f4c59"/><ellipse cx="42" cy="15" rx="26" ry="8" fill="#5d7183"/><path d="M66 10 Q76 20 66 30 Q60 20 66 10Z" fill="#2c3844"/><text x="35" y="27" font-size="16" fill="#ffd75e">☢</text></svg>`;
+  // default artillery shell
+  return `<svg width="64" height="26" viewBox="0 0 64 26"><path d="M10 13 L2 6 L14 9 Z" fill="#8a6d3b"/><path d="M10 13 L2 20 L14 17 Z" fill="#8a6d3b"/><rect x="10" y="8" width="34" height="10" rx="5" fill="#b08d4f"/><rect x="10" y="8" width="34" height="4" rx="2" fill="#d9bc7f"/><path d="M42 8 Q62 13 42 18 Z" fill="#6e5636"/><rect x="20" y="8" width="4" height="10" fill="#5d4a2a"/></svg>`;
+}
+function muzzleFlash(parent, x, y) {
+  const flash = document.createElement("div");
+  flash.className = "muzzle-flash";
+  flash.style.left = x + "px";
+  flash.style.top = y + "px";
+  parent.appendChild(flash);
+  const smoke = document.createElement("div");
+  smoke.className = "launch-smoke";
+  smoke.style.left = x + "px";
+  smoke.style.top = y + "px";
+  parent.appendChild(smoke);
+  setTimeout(() => { if (flash.remove) flash.remove(); if (smoke.remove) smoke.remove(); }, 900);
+}
+// Firing camera: zoom in on your battleship, follow the weapon to the
+// target cell, hold on impact, zoom back out. Runs inside .boards so the
+// boards and projectile move together.
+function firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon) {
+  const boards = document.querySelector(".boards");
+  if (!boards || !boards.getBoundingClientRect || !boards.animate) return false;
+  const from = cellCenter(fromBoard, fr, fc);
+  const to = cellCenter(toBoard, tr, tc);
+  if (!from || !to) return false;
+  const rect = boards.getBoundingClientRect();
+  const fx = from.x - rect.left, fy = from.y - rect.top;
+  const tx = to.x - rect.left, ty = to.y - rect.top;
+  const cx = rect.width / 2, cy = Math.min(rect.height / 2, window.innerHeight / 2);
+  const S = 1.9;
+  const cam = (x, y) => `translate(${cx - S * x}px, ${cy - S * y}px) scale(${S})`;
+  const arc = weapon !== "weapon-torpedo" && weapon !== "weapon-laser";
+  const lift = arc ? Math.max(90, Math.abs(ty - fy) * 0.35) : 0;
+  const pt = (t) => ({
+    x: fx + (tx - fx) * t,
+    y: fy + (ty - fy) * t - lift * 4 * t * (1 - t),
+  });
+  const ZOOM = 480, FLIGHT = weapon === "weapon-laser" ? 420 : 950, HOLD = 420, BACK = 480;
+  const total = ZOOM + FLIGHT + HOLD + BACK;
+  const camFrames = [
+    { transform: "translate(0px,0px) scale(1)", offset: 0 },
+    { transform: cam(fx, fy), offset: ZOOM / total },
+  ];
+  for (let i = 1; i <= 4; i++) {
+    const p = pt(i / 4);
+    camFrames.push({ transform: cam(p.x, p.y), offset: (ZOOM + FLIGHT * i / 4) / total });
+  }
+  camFrames.push({ transform: cam(tx, ty), offset: (ZOOM + FLIGHT + HOLD) / total });
+  camFrames.push({ transform: "translate(0px,0px) scale(1)", offset: 1 });
+  boards.style.transformOrigin = "0 0";
+  boards.style.zIndex = "55";
+  boards.style.position = "relative";
+  const camAnim = boards.animate(camFrames, { duration: total, easing: "ease-in-out" });
+  camAnim.onfinish = () => { boards.style.transform = ""; boards.style.zIndex = ""; };
+
+  setTimeout(() => muzzleFlash(boards, fx, fy), ZOOM - 60);
+  if (weapon === "weapon-laser") {
+    const beam = document.createElement("div");
+    beam.className = "laser-beam laser-beam--inboard";
+    beam.style.left = fx + "px";
+    beam.style.top = fy + "px";
+    beam.style.width = Math.hypot(tx - fx, ty - fy) + "px";
+    beam.style.transform = `rotate(${Math.atan2(ty - fy, tx - fx)}rad)`;
+    boards.appendChild(beam);
+    tone(0.35, 1400, 180, 0.18, "sawtooth");
+    setTimeout(() => { if (beam.remove) beam.remove(); }, ZOOM + FLIGHT + HOLD);
+    return true;
+  }
+  const proj = document.createElement("div");
+  proj.className = "weapon-projectile" + (weapon === "weapon-nuke" ? " weapon-projectile--nuke" : "");
+  proj.innerHTML = weaponSVG(weapon) +
+    (weapon === "weapon-torpedo" ? `<span class="torpedo-wake"></span>` :
+     `<span class="weapon-smoke"></span><span class="weapon-smoke weapon-smoke--2"></span>`);
+  proj.style.left = fx + "px";
+  proj.style.top = fy + "px";
+  proj.style.opacity = "0";
+  boards.appendChild(proj);
+  const frames = [];
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8, p = pt(t), q = pt(Math.min(1, t + 0.02));
+    const ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
+    frames.push({
+      transform: `translate(${p.x - fx}px, ${p.y - fy}px) translate(-50%,-50%) rotate(${ang}deg)`,
+      opacity: 1, offset: t,
+    });
+  }
+  setTimeout(() => {
+    proj.style.opacity = "1";
+    if (proj.animate) proj.animate(frames, { duration: FLIGHT, easing: "linear", fill: "forwards" });
+  }, ZOOM);
+  setTimeout(() => { if (proj.remove) proj.remove(); }, ZOOM + FLIGHT + HOLD);
+  return true;
+}
+// A weapon fires out of your battleship and lands on the target cell.
+// Your own shots get the firing camera; incoming enemy shots arc in.
 function launchBomb(fromBoard, fr, fc, toBoard, tr, tc, useWeapon) {
+  const weapon = useWeapon ? loadShop().weapon : null;
+  if (useWeapon && firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon)) return;
   const from = cellCenter(fromBoard, fr, fc);
   const to = cellCenter(toBoard, tr, tc);
   if (!from || !to || !document.body || !document.body.appendChild) return;
-  const weapon = useWeapon ? loadShop().weapon : null;
   if (weapon === "weapon-laser") {
     const dx = to.x - from.x, dy = to.y - from.y;
     const beam = document.createElement("div");
@@ -1109,12 +1209,8 @@ function launchBomb(fromBoard, fr, fc, toBoard, tr, tc, useWeapon) {
     return;
   }
   const bomb = document.createElement("div");
-  bomb.className = "bomb-projectile" +
-    (weapon === "weapon-torpedo" ? " bomb-projectile--torpedo" : "") +
-    (weapon === "weapon-nuke" ? " bomb-projectile--nuke" : "");
-  bomb.textContent = weapon === "weapon-missile" ? "🚀" :
-    weapon === "weapon-torpedo" ? "🐟" :
-    weapon === "weapon-nuke" ? "☢️" : "💣";
+  bomb.className = "bomb-projectile weapon-projectile-fixed";
+  bomb.innerHTML = weaponSVG(weapon);
   bomb.style.left = from.x + "px";
   bomb.style.top = from.y + "px";
   bomb.style.setProperty("--dx", (to.x - from.x) + "px");

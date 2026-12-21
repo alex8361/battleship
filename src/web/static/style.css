@@ -544,3 +544,35 @@ body.screen-shake { animation: screen-shake .55s linear; }
 .chat-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px;
   border: 1px solid rgba(140,180,210,.3); background: rgba(8,24,44,.7);
   color: var(--ink); font-size: 15px; }
+
+/* realistic weapons + firing camera */
+.boards { will-change: transform; }
+.weapon-projectile { position: absolute; z-index: 58; pointer-events: none;
+  transform: translate(-50%,-50%); filter: drop-shadow(0 6px 8px rgba(0,0,0,.55)); }
+.weapon-projectile--nuke { filter: drop-shadow(0 0 16px rgba(120,255,120,.95)); }
+.weapon-projectile-fixed { font-size: 0; }
+.weapon-flame { transform-origin: 14px 17px; animation: flame-flick .1s alternate infinite; }
+@keyframes flame-flick { from { transform: scaleX(.75); } to { transform: scaleX(1.3); } }
+.weapon-smoke { position: absolute; left: -8px; top: 50%; width: 16px; height: 16px;
+  margin-top: -8px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255,255,255,.85), rgba(255,255,255,0) 70%);
+  animation: weapon-puff .5s ease-out infinite; }
+.weapon-smoke--2 { animation-delay: .25s; }
+@keyframes weapon-puff { 0% { opacity: .9; transform: translate(0,0) scale(.5); }
+  100% { opacity: 0; transform: translate(-42px,10px) scale(2); } }
+.torpedo-wake { position: absolute; right: 92%; top: 50%; width: 110px; height: 6px;
+  transform: translateY(-50%); border-radius: 4px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.92)); }
+.muzzle-flash { position: absolute; z-index: 59; width: 54px; height: 54px;
+  margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0 16%, #ffd75e 34%, #ff7a2f 58%, transparent 72%);
+  animation: muzzle-pop .45s ease-out forwards; }
+@keyframes muzzle-pop { 0% { opacity: 1; transform: scale(.35); }
+  35% { opacity: 1; transform: scale(1.5); } 100% { opacity: 0; transform: scale(2.1); } }
+.launch-smoke { position: absolute; z-index: 57; width: 40px; height: 40px;
+  margin: -20px 0 0 -20px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255,255,255,.95), rgba(255,255,255,0) 70%);
+  animation: launch-puff .9s ease-out forwards; }
+@keyframes launch-puff { 0% { opacity: 0; transform: scale(.5); }
+  18% { opacity: .95; } 100% { opacity: 0; transform: translate(10px,-34px) scale(2.8); } }
+.laser-beam--inboard { position: absolute; z-index: 58; }
