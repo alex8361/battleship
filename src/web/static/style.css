@@ -372,3 +372,15 @@ input[type="text"]:focus { border-color: var(--accent); }
   clip-path: polygon(0 0,100% 0,100% 38%,100% 62%,0 62%,0 38%); }
 .gun-scope::after { top: 50%; left: 4%; height: 2px; width: 92%; transform: translateY(-50%);
   clip-path: polygon(0 0,38% 0,62% 0,100% 0,100% 100%,62% 100%,38% 100%,0 100%); }
+
+/* coins + shop */
+.shop { margin-top: 18px; text-align: left; }
+.shop h2 { margin: 0 0 4px; font-size: 18px; }
+.shop-hint { margin: 0 0 10px; font-size: 12px; color: var(--ink-dim); }
+.shop-item { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 8px 0; border-top: 1px dashed rgba(140,180,210,.18); font-size: 13px; }
+.shop-item span { color: var(--ink-dim); font-size: 12px; }
+.shop-btn { white-space: nowrap; }
+.shop-btn:disabled { opacity: .45; }
+body.ocean-sunset .board { background: linear-gradient(165deg, #ffb36b, #f2795c 45%, #b84a6e 80%, #6e3560); }
+body.ocean-night .board { background: linear-gradient(165deg, #14365e, #0a2447 45%, #051830 80%, #020c1c); }

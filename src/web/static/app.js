@@ -73,7 +73,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v12";
+const BUILD = "v13";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -611,6 +611,7 @@ function handleMessage(msg) {
         STATE.yourTurn = false;
         STATE.awaitingResult = false;
         addLog("🏆 " + STATE.name + " wins! All enemy ships sunk.");
+        awardWinCoins();
         render();
       }
       break;
@@ -874,6 +875,76 @@ function renderBoards(s) {
 
 
 
+
+/* --------------------- Coins and shop --------------------- */
+// Coins persist in this browser. Win a match: +100 coins.
+// Spend them on ship skins and ocean themes (cosmetic, local only).
+const SHOP_ITEMS = [
+  { id: "skin-camo",  kind: "skin",  name: "Camo Fleet",   price: 200, desc: "Green camouflage warships" },
+  { id: "skin-gold",  kind: "skin",  name: "Golden Fleet", price: 500, desc: "Solid gold flagship look" },
+  { id: "skin-neon",  kind: "skin",  name: "Neon Fleet",   price: 300, desc: "Glowing neon hulls" },
+  { id: "ocean-sunset", kind: "ocean", name: "Sunset Ocean", price: 250, desc: "Orange sunset waters" },
+  { id: "ocean-night",  kind: "ocean", name: "Night Ocean",  price: 250, desc: "Dark moonlit waters" },
+];
+const SKIN_PALETTES = {
+  "skin-camo": { hull: "#7d9b6a", deck: "#5c7a4c", block: "#4c6a3e" },
+  "skin-gold": { hull: "#e8c65a", deck: "#c9a23a", block: "#a8842c" },
+  "skin-neon": { hull: "#39e6d4", deck: "#1fb6a6", block: "#128a7d" },
+};
+function loadShop() {
+  try { return JSON.parse(localStorage.getItem("bs-shop") || "{}"); } catch (e) { return {}; }
+}
+function saveShop(shop) { try { localStorage.setItem("bs-shop", JSON.stringify(shop)); } catch (e) {} }
+function getCoins() { try { return parseInt(localStorage.getItem("bs-coins") || "0", 10) || 0; } catch (e) { return 0; } }
+function setCoins(n) { try { localStorage.setItem("bs-coins", String(n)); } catch (e) {} renderShop(); }
+let coinsAwardedRound = -1;
+function awardWinCoins() {
+  if (coinsAwardedRound === STATE.round) return;
+  coinsAwardedRound = STATE.round;
+  setCoins(getCoins() + 100);
+  addLog("🪙 +100 coins for winning! Balance: " + getCoins());
+}
+function equippedSkin() { return loadShop().skin || null; }
+function applyOceanTheme() {
+  if (!document.body || !document.body.classList) return;
+  const ocean = loadShop().ocean;
+  document.body.classList.toggle("ocean-sunset", ocean === "ocean-sunset");
+  document.body.classList.toggle("ocean-night", ocean === "ocean-night");
+}
+function renderShop() {
+  const box = document.querySelector("#shop");
+  if (!box) return;
+  const shop = loadShop();
+  const coins = getCoins();
+  box.innerHTML = `<h2>🪙 ${coins} coins</h2><p class="shop-hint">Win a match to earn 100 coins.</p>` +
+    SHOP_ITEMS.map((it) => {
+      const owned = (shop.owned || []).includes(it.id);
+      const equipped = shop[it.kind] === it.id;
+      const label = equipped ? "Equipped ✓" : owned ? "Equip" : `Buy · ${it.price} 🪙`;
+      const disabled = !owned && coins < it.price ? " disabled" : "";
+      return `<div class="shop-item"><div><b>${it.name}</b><br><span>${it.desc}</span></div>` +
+        `<button class="btn shop-btn" data-item="${it.id}"${disabled}>${label}</button></div>`;
+    }).join("");
+  if (!box.querySelectorAll) return;
+  box.querySelectorAll(".shop-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const item = SHOP_ITEMS.find((i) => i.id === btn.dataset.item);
+      const shop2 = loadShop();
+      shop2.owned = shop2.owned || [];
+      if (!shop2.owned.includes(item.id)) {
+        if (getCoins() < item.price) return;
+        setCoins(getCoins() - item.price);
+        shop2.owned.push(item.id);
+      }
+      shop2[item.kind] = shop2[item.kind] === item.id ? null : item.id;
+      saveShop(shop2);
+      applyOceanTheme();
+      renderShop();
+      render();
+    });
+  });
+}
+
 /* ------------------------- Sound effects ------------------------- */
 // Synthesized with WebAudio: no audio files needed.
 let audioCtx = null;
@@ -931,22 +1002,23 @@ function playShotSound(outcome) {
 // the hull stays transparent under the water.
 function shipSVG(name, length) {
   const L = length * 100;
-  const hull = `<path d="M6 22 Q2 50 6 78 L${L - 78} 88 Q${L - 18} 76 ${L - 2} 50 Q${L - 18} 24 ${L - 78} 12 Z" fill="#8fa9bc" stroke="#16222e" stroke-width="6"/>`;
+  const pal = SKIN_PALETTES[equippedSkin()] || { hull: "#8fa9bc", deck: "#748ea3", block: "#5b7489" };
+  const hull = `<path d="M6 22 Q2 50 6 78 L${L - 78} 88 Q${L - 18} 76 ${L - 2} 50 Q${L - 18} 24 ${L - 78} 12 Z" fill="${pal.hull}" stroke="#16222e" stroke-width="6"/>`;
   const waterline = `<path d="M8 74 L${L - 80} 84 Q${L - 24} 74 ${L - 6} 54" fill="none" stroke="#7e2a22" stroke-width="5"/>`;
-  const deck = `<path d="M16 28 L${L - 84} 20 Q${L - 34} 30 ${L - 18} 50 Q${L - 34} 70 ${L - 84} 80 L16 72 Q10 50 16 28Z" fill="#748ea3"/>`;
+  const deck = `<path d="M16 28 L${L - 84} 20 Q${L - 34} 30 ${L - 18} 50 Q${L - 34} 70 ${L - 84} 80 L16 72 Q10 50 16 28Z" fill="${pal.deck}"/>`;
   const turret = (x, sc = 1, ang = 0) =>
     `<g transform="translate(${x} 50) rotate(${ang}) scale(${sc})"><rect x="8" y="-3" width="34" height="6" rx="3" fill="#223140"/><rect x="8" y="-11" width="30" height="5" rx="2.5" fill="#2c3f52"/><circle r="17" fill="#6d869c" stroke="#243646" stroke-width="2"/><circle r="6" fill="#42586c"/></g>`;
   const block = (x, w, h = 34) =>
-    `<g><rect x="${x}" y="${50 - h / 2}" width="${w}" height="${h}" rx="5" fill="#5b7489" stroke="#31465c" stroke-width="2"/><rect x="${x + 5}" y="${50 - h / 2 + 6}" width="${w - 10}" height="7" fill="#22384e"/><rect x="${x + w / 2 - 3}" y="${50 - h / 2 - 12}" width="6" height="14" fill="#42586c"/></g>`;
+    `<g><rect x="${x}" y="${50 - h / 2}" width="${w}" height="${h}" rx="5" fill="${pal.block}" stroke="#31465c" stroke-width="2"/><rect x="${x + 5}" y="${50 - h / 2 + 6}" width="${w - 10}" height="7" fill="#22384e"/><rect x="${x + w / 2 - 3}" y="${50 - h / 2 - 12}" width="6" height="14" fill="#42586c"/></g>`;
   const funnel = (x) =>
     `<g><ellipse cx="${x}" cy="50" rx="15" ry="11" fill="#394c5f"/><ellipse cx="${x}" cy="47" rx="11" ry="7" fill="#101c28"/></g>`;
   let body = "";
   if (name === "Carrier") {
-    body = `<rect x="8" y="14" width="${L - 16}" height="72" rx="16" fill="#8fa9bc" stroke="#16222e" stroke-width="6"/>` +
+    body = `<rect x="8" y="14" width="${L - 16}" height="72" rx="16" fill="${pal.hull}" stroke="#16222e" stroke-width="6"/>` +
       `<rect x="16" y="20" width="${L - 32}" height="60" rx="10" fill="#2c4154"/>` +
       `<line x1="24" y1="50" x2="${L - 40}" y2="50" stroke="#f2f6f9" stroke-width="4" stroke-dasharray="26 16"/>` +
       `<line x1="30" y1="30" x2="${L - 90}" y2="70" stroke="#ffd75e" stroke-width="3"/>` +
-      `<g transform="translate(${L - 120} 22)"><rect width="54" height="26" rx="5" fill="#5b7489" stroke="#31465c" stroke-width="2"/><rect x="8" y="5" width="38" height="8" fill="#22384e"/><rect x="22" y="-12" width="7" height="14" fill="#42586c"/></g>` +
+      `<g transform="translate(${L - 120} 22)"><rect width="54" height="26" rx="5" fill="${pal.block}" stroke="#31465c" stroke-width="2"/><rect x="8" y="5" width="38" height="8" fill="#22384e"/><rect x="22" y="-12" width="7" height="14" fill="#42586c"/></g>` +
       `<g fill="#93aabe" stroke="#42586c"><path d="M90 34 l26 6 -26 6 -6 -6z"/><path d="M170 62 l26 6 -26 6 -6 -6z"/><path d="M300 34 l26 6 -26 6 -6 -6z"/></g>`;
   } else if (name === "Submarine") {
     body = `<ellipse cx="${L / 2}" cy="50" rx="${L / 2 - 6}" ry="27" fill="#9fd4f2" fill-opacity="0.30" stroke="#cfeafb" stroke-opacity="0.55" stroke-width="3"/>` +
@@ -1308,6 +1380,8 @@ function init() {
   // Show + log which build is running, so a "still broken" report can be
   // checked against a stale cached app.js.
   if (els.build) els.build.textContent = "build " + BUILD;
+  applyOceanTheme();
+  renderShop();
   if (typeof console !== "undefined") console.log("Battleship build", BUILD);
 
   // Build the placement chips the first time the game screen appears.
