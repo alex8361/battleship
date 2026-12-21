@@ -1,18 +1,36 @@
 # Battleship
 
-A two-player game of Battleship with **two ways to play**:
+## ▶️ Play online: https://alex8361.github.io/battleship/
 
-1. **Browser & phone** — a web game you host on one computer and play in any
-   browser, including a friend's **phone on the same Wi-Fi**. No accounts, no
-   installs.
-2. **Terminal** — a classic command-line game: versus the computer, local
-   pass-and-play, or over a network.
+**[Play Battleship in your browser](https://alex8361.github.io/battleship/)** —
+no installs, no accounts, no server to run. Create a game, share the 4-letter
+room code (or the link) with a friend anywhere, place your fleets, and battle.
+The site is hosted on **GitHub Pages** from this repo, and the two browsers
+connect directly to each other with **PeerJS / WebRTC** — ship positions never
+leave your own device.
 
-No third-party dependencies — **Python 3 standard library only**.
+Features include 3D ocean boards, a firing camera, realistic weapons, coins
+and a shop (ship fleets, oceans, weapons, emoji packs, animations), a daily
+wheel, country flags and a custom flag maker, opponent chat, and sound effects.
 
 ---
 
-## 1. Browser & phone version (recommended)
+A two-player game of Battleship with **three ways to play**:
+
+1. **Online (recommended)** — play at
+   [alex8361.github.io/battleship](https://alex8361.github.io/battleship/)
+   from any browser or phone, anywhere in the world.
+2. **Browser & phone on your LAN** — host the web game on one computer and
+   play with a friend's phone on the same Wi-Fi (see below).
+3. **Terminal** — a classic command-line game: versus the computer, local
+   pass-and-play, or over a network.
+
+The Python parts use **Python 3 standard library only** — no third-party
+dependencies.
+
+---
+
+## 1. Browser & phone version on your LAN (self-hosted)
 
 ### Requirements
 
@@ -120,17 +138,22 @@ Battleship/
 │       └── static/
 │           ├── index.html   # landing / lobby / game screens
 │           ├── style.css    # ocean theme, responsive & phone-friendly
-│           └── app.js       # client: polling, boards, ship placement
+│           └── app.js       # client: PeerJS P2P game (also used by LAN mode)
 ```
 
 ## How the web version works
 
-`server.py` is an **authoritative server**: it holds both fleets, resolves every
-shot, and sends each client only the view it is allowed to see (your own ships
-and your firing history on the enemy — the enemy's ships stay hidden). The
-client (`static/app.js`) talks to it over plain **HTTP polling every second**,
-chosen over WebSocket for simplicity and robustness on mobile networks. Game
-logic is reused from the tested `game.board` / `game.types` modules.
+The **online version** is 100% static: GitHub Pages serves `index.html`,
+`style.css`, and `app.js` from `src/web/static/`, and the two browsers connect
+directly with **PeerJS (WebRTC)**. Each browser keeps its own fleet secret and
+only sends tiny messages (`join`, `ready`, `shot`, `result`, `chat`, …); the
+host shoots first. Coins and shop items are saved in each browser's
+`localStorage`. Pushing to `main` redeploys the site automatically via GitHub
+Actions (`.github/workflows/pages.yml`).
+
+`server.py` remains as an optional **LAN mode**: an authoritative HTTP server
+that holds both fleets and resolves every shot for same-Wi-Fi play. Game logic
+is reused from the tested `game.board` / `game.types` modules.
 
 ### Run the self-test
 
