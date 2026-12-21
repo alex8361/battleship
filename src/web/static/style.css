@@ -384,3 +384,56 @@ input[type="text"]:focus { border-color: var(--accent); }
 .shop-btn:disabled { opacity: .45; }
 body.ocean-sunset .board { background: linear-gradient(165deg, #ffb36b, #f2795c 45%, #b84a6e 80%, #6e3560); }
 body.ocean-night .board { background: linear-gradient(165deg, #14365e, #0a2447 45%, #051830 80%, #020c1c); }
+
+/* bomb projectile arcing from your battleship to the target */
+.bomb-projectile {
+  position: fixed; z-index: 60; pointer-events: none;
+  font-size: 30px; line-height: 1;
+  transform: translate(-50%, -50%);
+  animation: bomb-arc .7s cubic-bezier(.3,.6,.6,1) forwards;
+  filter: drop-shadow(0 6px 8px rgba(0,0,0,.55));
+}
+@keyframes bomb-arc {
+  0% { transform: translate(-50%,-50%) scale(.7) rotate(0deg); opacity: 1; }
+  45% { transform: translate(calc(-50% + var(--dx) * .45), calc(-50% + var(--dy) * .45 - 130px)) scale(1.15) rotate(160deg); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.9) rotate(320deg); opacity: 1; }
+}
+/* huge nuclear explosion when a ship is destroyed */
+.nuke-flash {
+  position: fixed; inset: 0; z-index: 70; pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(255,255,240,.98), rgba(255,200,90,.85) 45%, rgba(255,120,40,.35) 75%, transparent);
+  animation: nuke-flash 1.9s ease-out forwards;
+}
+@keyframes nuke-flash { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+.nuke-cloud {
+  position: fixed; z-index: 71; pointer-events: none;
+  font-size: 150px; line-height: 1;
+  transform: translate(-50%, -50%);
+  animation: nuke-rise 1.9s ease-out forwards;
+  filter: drop-shadow(0 10px 34px rgba(255,140,40,.9));
+}
+@keyframes nuke-rise {
+  0% { transform: translate(-50%,-30%) scale(.25); opacity: 0; }
+  22% { transform: translate(-50%,-55%) scale(1.25); opacity: 1; }
+  60% { transform: translate(-50%,-85%) scale(1.7); opacity: 1; }
+  100% { transform: translate(-50%,-115%) scale(2.1); opacity: 0; }
+}
+.nuke-ring {
+  position: fixed; z-index: 69; pointer-events: none;
+  width: 60px; height: 60px; border-radius: 50%;
+  border: 10px solid rgba(255,190,90,.9);
+  transform: translate(-50%, -50%);
+  animation: nuke-ring 1.5s ease-out forwards;
+}
+@keyframes nuke-ring {
+  0% { width: 40px; height: 40px; opacity: 1; }
+  100% { width: 640px; height: 640px; opacity: 0; border-width: 2px; }
+}
+body.screen-shake { animation: screen-shake .55s linear; }
+@keyframes screen-shake {
+  0%,100% { transform: translate(0,0); }
+  20% { transform: translate(-9px,5px); }
+  40% { transform: translate(8px,-6px); }
+  60% { transform: translate(-6px,-4px); }
+  80% { transform: translate(5px,4px); }
+}

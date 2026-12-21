@@ -73,7 +73,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v13";
+const BUILD = "v14";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -653,6 +653,8 @@ function onIncomingShot(msg) {
   if (res.outcome !== "invalid") {
     STATE.lastIncoming = { r, c, outcome: res.outcome, at: Date.now() };
     playShotSound(res.outcome);
+    launchBomb(els.enemyBoard, 5, 5, els.ownBoard, r, c);
+    if (res.outcome === "sink") setTimeout(() => nuclearExplosion(els.ownBoard, res.cells), 650);
     setTimeout(() => { if (STATE.lastIncoming && Date.now() - STATE.lastIncoming.at >= 1000) { STATE.lastIncoming = null; render(); } }, 1050);
   }
   send({ type: "result", r, c, outcome: res.outcome,
@@ -702,6 +704,9 @@ function onShotResult(msg) {
   STATE.enemyShots.set(r + "," + c, msg.outcome);
   STATE.lastOutgoing = { r, c, outcome: msg.outcome, at: Date.now() };
   playShotSound(msg.outcome);
+  if (msg.outcome === "sink" && Array.isArray(msg.cells)) {
+    setTimeout(() => nuclearExplosion(els.enemyBoard, msg.cells), 350);
+  }
   setTimeout(() => { if (STATE.lastOutgoing && Date.now() - STATE.lastOutgoing.at >= 1000) { STATE.lastOutgoing = null; render(); } }, 1050);
   if (msg.shipName && FLEET.some((f) => f.name === msg.shipName)) {
     const def = FLEET.find((f) => f.name === msg.shipName);
@@ -875,6 +880,61 @@ function renderBoards(s) {
 
 
 
+
+
+/* ---------------- Bomb projectile + nuclear explosion ---------------- */
+function cellCenter(boardEl, r, c) {
+  if (!boardEl || !boardEl.querySelector) return null;
+  const cell = boardEl.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+  if (!cell || !cell.getBoundingClientRect) return null;
+  const rect = cell.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+function ownBattleshipCell() {
+  const p = STATE.placed["Battleship"] || Object.values(STATE.placed)[0];
+  return p ? [p.row, p.col] : [5, 5];
+}
+// A bomb arcs out of your battleship and lands on the target cell.
+function launchBomb(fromBoard, fr, fc, toBoard, tr, tc) {
+  const from = cellCenter(fromBoard, fr, fc);
+  const to = cellCenter(toBoard, tr, tc);
+  if (!from || !to || !document.body || !document.body.appendChild) return;
+  const bomb = document.createElement("div");
+  bomb.className = "bomb-projectile";
+  bomb.textContent = "💣";
+  bomb.style.left = from.x + "px";
+  bomb.style.top = from.y + "px";
+  bomb.style.setProperty("--dx", (to.x - from.x) + "px");
+  bomb.style.setProperty("--dy", (to.y - from.y) + "px");
+  document.body.appendChild(bomb);
+  setTimeout(() => { if (bomb.remove) bomb.remove(); }, 720);
+}
+// Huge nuclear explosion when a whole ship is destroyed.
+function nuclearExplosion(boardEl, cells) {
+  if (!cells || !cells.length || !document.body || !document.body.appendChild) return;
+  const mid = cells[Math.floor(cells.length / 2)];
+  const center = cellCenter(boardEl, mid[0], mid[1]);
+  if (!center) return;
+  const flash = document.createElement("div");
+  flash.className = "nuke-flash";
+  document.body.appendChild(flash);
+  const cloud = document.createElement("div");
+  cloud.className = "nuke-cloud";
+  cloud.textContent = "🍄";
+  cloud.style.left = center.x + "px";
+  cloud.style.top = center.y + "px";
+  document.body.appendChild(cloud);
+  const ring = document.createElement("div");
+  ring.className = "nuke-ring";
+  ring.style.left = center.x + "px";
+  ring.style.top = center.y + "px";
+  document.body.appendChild(ring);
+  document.body.classList.add("screen-shake");
+  setTimeout(() => {
+    [flash, cloud, ring].forEach((el) => { if (el.remove) el.remove(); });
+    document.body.classList.remove("screen-shake");
+  }, 1900);
+}
 
 /* --------------------- Coins and shop --------------------- */
 // Coins persist in this browser. Win a match: +100 coins.
@@ -1202,6 +1262,8 @@ function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
   if (STATE.enemyShots.has(r + "," + c)) return;
   STATE.awaitingResult = true;
+  const [br, bc] = ownBattleshipCell();
+  launchBomb(els.ownBoard, br, bc, els.enemyBoard, r, c);
   if (!send({ type: "shot", r, c, round: STATE.round })) {
     STATE.awaitingResult = false;
     alert("Not connected to your opponent.");
