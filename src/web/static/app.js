@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v20";
+const BUILD = "v21";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1122,7 +1122,7 @@ function nuclearExplosion(boardEl, cells) {
 }
 
 /* --------------------- Coins and shop --------------------- */
-// Coins persist in this browser. Win a match: +100 coins.
+// Coins persist in this browser. Win a match: +50 coins.
 // Spend them on ship skins and ocean themes (cosmetic, local only).
 const SHOP_ITEMS = [
   { id: "skin-camo",  kind: "skin",  name: "Camo Fleet",   price: 200, desc: "Green camouflage warships" },
@@ -1173,8 +1173,8 @@ let coinsAwardedRound = -1;
 function awardWinCoins() {
   if (coinsAwardedRound === STATE.round) return;
   coinsAwardedRound = STATE.round;
-  setCoins(getCoins() + 100);
-  addLog("🪙 +100 coins for winning! Balance: " + getCoins());
+  setCoins(getCoins() + 50);
+  addLog("🪙 +50 coins for winning! Balance: " + getCoins());
 }
 function equippedSkin() { return loadShop().skin || null; }
 function applyOceanTheme() {
@@ -1188,7 +1188,7 @@ function renderShop() {
   if (!box) return;
   const shop = loadShop();
   const coins = getCoins();
-  box.innerHTML = `<h2>🪙 ${coins} coins</h2><p class="shop-hint">Win a match to earn 100 coins.</p>` +
+  box.innerHTML = `<h2>🪙 ${coins} coins</h2><p class="shop-hint">Win a match to earn 50 coins.</p>` +
     SHOP_ITEMS.map((it) => {
       const owned = (shop.owned || []).includes(it.id);
       const equipped = shop[it.kind] === it.id;
