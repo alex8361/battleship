@@ -55,6 +55,8 @@ const STATE = {
   enemySunkShips: {},         // enemy ship name -> cells, once sunk
   lastIncoming: null,         // {r,c,outcome,at} for bomb animation
   lastOutgoing: null,
+  unlitCells: new Set(),      // "own:r,c"/"enemy:r,c" hit but fire not lit yet
+  impactAt: 0,                // when our fired weapon lands (camera timing)
   opponentCountry: "us",
   opponentFlagDesign: null,
   // PeerJS plumbing
@@ -75,7 +77,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v26";
+const BUILD = "v27";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -656,6 +658,17 @@ function maybeStartBattle() {
   addLog(hostName + " goes first.");
 }
 
+// Fire lights up only after the bomb lands, not when the result arrives.
+function lightFireAfter(board, cells, delay) {
+  if (!cells || !cells.length || delay <= 0) return;
+  const keys = cells.map(([r, c]) => board + ":" + r + "," + c);
+  keys.forEach((k) => STATE.unlitCells.add(k));
+  setTimeout(() => {
+    keys.forEach((k) => STATE.unlitCells.delete(k));
+    render();
+  }, delay);
+}
+
 function onIncomingShot(msg) {
   const r = msg.r, c = msg.c;
   if (msg.round !== STATE.round || STATE.phase !== "battle" ||
@@ -671,11 +684,17 @@ function onIncomingShot(msg) {
   }
   const res = resolveIncomingShot(r, c);
   if (res.outcome !== "invalid") {
-    STATE.lastIncoming = { r, c, outcome: res.outcome, at: Date.now() };
-    playShotSound(res.outcome);
     launchBomb(els.enemyBoard, 5, 5, els.ownBoard, r, c);
-    if (res.outcome === "sink") setTimeout(() => nuclearExplosion(els.ownBoard, res.cells), 650);
-    setTimeout(() => { if (STATE.lastIncoming && Date.now() - STATE.lastIncoming.at >= 1000) { STATE.lastIncoming = null; render(); } }, 1050);
+    if (res.outcome === "hit" || res.outcome === "sink") {
+      lightFireAfter("own", res.outcome === "sink" && res.cells ? res.cells : [[r, c]], 700);
+    }
+    setTimeout(() => {
+      STATE.lastIncoming = { r, c, outcome: res.outcome, at: Date.now() };
+      playShotSound(res.outcome);
+      render();
+      setTimeout(() => { if (STATE.lastIncoming && Date.now() - STATE.lastIncoming.at >= 1000) { STATE.lastIncoming = null; render(); } }, 1050);
+    }, 700);
+    if (res.outcome === "sink") setTimeout(() => nuclearExplosion(els.ownBoard, res.cells), 1050);
   }
   send({ type: "result", r, c, outcome: res.outcome,
          shipName: res.shipName, cells: res.cells, round: STATE.round });
@@ -723,14 +742,23 @@ function onShotResult(msg) {
   }
 
   STATE.enemyShots.set(r + "," + c, msg.outcome);
-  STATE.lastOutgoing = { r, c, outcome: msg.outcome, at: Date.now() };
-  playShotSound(msg.outcome);
-  if (msg.outcome === "sink" && Array.isArray(msg.cells)) {
-    setTimeout(() => nuclearExplosion(els.enemyBoard, msg.cells), 350);
-  } else if (msg.outcome === "hit" && loadShop().weapon === "weapon-nuke") {
-    setTimeout(() => nuclearExplosion(els.enemyBoard, [[r, c]]), 350);
+  const impactDelay = Math.max(0, (STATE.impactAt || 0) - Date.now());
+  if (msg.outcome === "hit" || msg.outcome === "sink") {
+    lightFireAfter("enemy",
+      msg.outcome === "sink" && Array.isArray(msg.cells) ? msg.cells : [[r, c]],
+      impactDelay);
   }
-  setTimeout(() => { if (STATE.lastOutgoing && Date.now() - STATE.lastOutgoing.at >= 1000) { STATE.lastOutgoing = null; render(); } }, 1050);
+  setTimeout(() => {
+    STATE.lastOutgoing = { r, c, outcome: msg.outcome, at: Date.now() };
+    playShotSound(msg.outcome);
+    render();
+    setTimeout(() => { if (STATE.lastOutgoing && Date.now() - STATE.lastOutgoing.at >= 1000) { STATE.lastOutgoing = null; render(); } }, 1050);
+  }, impactDelay);
+  if (msg.outcome === "sink" && Array.isArray(msg.cells)) {
+    setTimeout(() => nuclearExplosion(els.enemyBoard, msg.cells), impactDelay + 350);
+  } else if (msg.outcome === "hit" && loadShop().weapon === "weapon-nuke") {
+    setTimeout(() => nuclearExplosion(els.enemyBoard, [[r, c]]), impactDelay + 350);
+  }
   if (msg.shipName && FLEET.some((f) => f.name === msg.shipName)) {
     const def = FLEET.find((f) => f.name === msg.shipName);
     STATE.enemyShipHits[msg.shipName] = msg.outcome === "sink"
@@ -773,6 +801,8 @@ function resetRound(round) {
   STATE.incomingShots = new Set();
   STATE.ownShipHits = {};
   STATE.enemyShots = new Map();
+  STATE.unlitCells = new Set();
+  STATE.impactAt = 0;
   STATE.enemyShipHits = {};
   STATE.enemySunkShips = {};
   refreshChips();
@@ -822,8 +852,8 @@ function buildOwnGrid() {
     const sunk = (STATE.ownShipHits[f.name] || 0) >= f.length;
     for (const [r, c] of shipCells(f.name, f.length, p.row, p.col, p.orientation)) {
       if (!inBounds(r, c)) continue;
-      if (sunk) grid[r][c] = "sink";
-      else if (STATE.incomingShots.has(r + "," + c)) grid[r][c] = "hit";
+      if (sunk) grid[r][c] = STATE.unlitCells.has("own:" + r + "," + c) ? "sink-unlit" : "sink";
+      else if (STATE.incomingShots.has(r + "," + c)) grid[r][c] = STATE.unlitCells.has("own:" + r + "," + c) ? "hit-unlit" : "hit";
       else grid[r][c] = "ship";
     }
   }
@@ -835,7 +865,7 @@ function buildEnemyGrid() {
     () => Array(BOARD_SIZE).fill("water"));
   for (const [key, outcome] of STATE.enemyShots) {
     const [r, c] = key.split(",").map(Number);
-    if (inBounds(r, c)) grid[r][c] = outcome;
+    if (inBounds(r, c)) grid[r][c] = (outcome !== "miss" && STATE.unlitCells.has("enemy:" + key)) ? outcome + "-unlit" : outcome;
   }
   return grid;
 }
@@ -1634,6 +1664,7 @@ function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
   if (STATE.enemyShots.has(r + "," + c)) return;
   STATE.awaitingResult = true;
+  STATE.impactAt = Date.now() + (loadShop().weapon === "weapon-laser" ? 1550 : 2550);
   const [br, bc] = ownBattleshipCell();
   launchBomb(els.ownBoard, br, bc, els.enemyBoard, r, c, true);
   if (!send({ type: "shot", r, c, round: STATE.round })) {
