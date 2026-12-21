@@ -77,7 +77,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v30";
+const BUILD = "v31";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1301,6 +1301,13 @@ const SHOP_ITEMS = [
   { id: "skin-crystal", kind: "skin",  name: "💎 Crystal Fleet", price: 900, desc: "Sparkling crystal warships" },
   { id: "ocean-sunset", kind: "ocean", name: "Sunset Ocean", price: 250, desc: "Orange sunset waters" },
   { id: "ocean-night",  kind: "ocean", name: "Night Ocean",  price: 250, desc: "Dark moonlit waters" },
+  { id: "ocean-coral",   kind: "ocean", name: "🪸 Coral Reef Ocean", price: 250, desc: "Warm turquoise reef waters" },
+  { id: "ocean-lagoon",  kind: "ocean", name: "🏝️ Emerald Lagoon",   price: 300, desc: "Green tropical lagoon" },
+  { id: "ocean-arctic",  kind: "ocean", name: "🧊 Arctic Ocean",     price: 300, desc: "Icy pale polar waters" },
+  { id: "ocean-deep",    kind: "ocean", name: "🌌 Deep Sea Ocean",   price: 350, desc: "Dark mysterious deep waters" },
+  { id: "ocean-storm",   kind: "ocean", name: "⛈️ Storm Ocean",      price: 400, desc: "Grey stormy seas" },
+  { id: "ocean-lava",    kind: "ocean", name: "🌋 Lava Ocean",       price: 450, desc: "Molten lava seas" },
+  { id: "ocean-rainbow", kind: "ocean", name: "🌈 Rainbow Ocean",    price: 500, desc: "Magical rainbow waters" },
   { id: "weapon-missile", kind: "weapon", name: "🚀 Missile Launcher", price: 150, desc: "Missiles arc out of your battleship" },
   { id: "weapon-torpedo", kind: "weapon", name: "Torpedo Tubes", price: 200, desc: "Torpedoes skim across the water" },
   { id: "weapon-laser",   kind: "weapon", name: "Laser Cannon",  price: 400, desc: "A laser beam blasts the target" },
@@ -1363,8 +1370,8 @@ function equippedSkin() { return loadShop().skin || null; }
 function applyOceanTheme() {
   if (!document.body || !document.body.classList) return;
   const ocean = loadShop().ocean;
-  document.body.classList.toggle("ocean-sunset", ocean === "ocean-sunset");
-  document.body.classList.toggle("ocean-night", ocean === "ocean-night");
+  ["sunset","night","coral","lagoon","arctic","deep","storm","lava","rainbow"]
+    .forEach((n) => document.body.classList.toggle("ocean-" + n, ocean === "ocean-" + n));
 }
 
 /* --------------------- Daily wheel --------------------- */

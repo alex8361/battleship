@@ -592,3 +592,11 @@ body.screen-shake { animation: screen-shake .55s linear; }
 .wheel-result { min-height: 20px; font-weight: 700; font-size: 14px; margin: 8px 0 0; }
 
 .wheel-side-btn { top: calc(50% + 92px); }
+
+body.ocean-coral .board { background: linear-gradient(165deg, #7fe3d0, #2fbfae 45%, #128a7d 80%, #0a5f57); }
+body.ocean-lagoon .board { background: linear-gradient(165deg, #a8e063, #3fbf72 45%, #128a5c 80%, #075c3d); }
+body.ocean-arctic .board { background: linear-gradient(165deg, #eaf7ff, #bfe3f5 45%, #7fb8d9 80%, #4a86ad); }
+body.ocean-deep .board { background: linear-gradient(165deg, #1b2a6b, #101d4d 45%, #081233 80%, #03071c); }
+body.ocean-storm .board { background: linear-gradient(165deg, #7d8b99, #54626f 45%, #36434f 80%, #1d2731); }
+body.ocean-lava .board { background: linear-gradient(165deg, #ffb36b, #f2792e 40%, #c93a12 75%, #6e1408); }
+body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705 30%, #7ec8e3 60%, #7d3ff2 100%); }
