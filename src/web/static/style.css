@@ -462,3 +462,14 @@ body.screen-shake { animation: screen-shake .55s linear; }
   background: rgba(20,45,72,.7); border: 1px solid rgba(140,180,210,.25); color: var(--ink-dim); }
 .country-btn.active { color: var(--ink); border-color: var(--accent);
   background: rgba(55,195,255,.18); font-weight: 700; }
+
+/* custom flag maker */
+.custom-flag { display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 4px; border: 1px solid rgba(0,0,0,.35); vertical-align: middle; }
+.flag-editor { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 4px;
+  border-top: 1px dashed rgba(140,180,210,.18); font-size: 13px; }
+.flag-editor label { display: flex; justify-content: space-between; align-items: center; color: var(--ink-dim); }
+.flag-symbols { display: flex; gap: 6px; flex-wrap: wrap; }
+.flag-sym { font-size: 18px; padding: 4px 8px; border-radius: 8px; cursor: pointer;
+  background: rgba(20,45,72,.7); border: 1px solid rgba(140,180,210,.25); }
+.flag-sym.active { border-color: var(--accent); background: rgba(55,195,255,.2); }

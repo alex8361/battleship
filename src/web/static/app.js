@@ -74,7 +74,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v16";
+const BUILD = "v17";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -890,6 +890,51 @@ function renderBoards(s) {
 
 
 
+
+/* --------------------- Custom flag maker --------------------- */
+function customFlag() {
+  try { return JSON.parse(localStorage.getItem("bs-flag") || "null"); } catch (e) { return null; }
+}
+function flagPreviewHTML(f, big) {
+  if (!f) return "";
+  const size = big ? "width:96px;height:64px;font-size:34px" : "width:30px;height:20px;font-size:12px";
+  return `<span class="custom-flag" style="${size};background:linear-gradient(180deg, ${f.bg} 0 62%, ${f.stripe} 62% 100%)">${f.symbol}</span>`;
+}
+function renderFlagEditor(box) {
+  const shop = loadShop();
+  if (!(shop.owned || []).includes("flag-custom")) return;
+  const f = customFlag() || { bg: "#2b6cb0", stripe: "#e53e3e", symbol: "⭐" };
+  const symbols = ["⭐","⚓","🦅","🐉","🔥","💀","🌊","⚡","🦁","🌙"];
+  const ed = document.createElement("div");
+  ed.className = "flag-editor";
+  ed.innerHTML = `<div class="flag-preview">${flagPreviewHTML(f, true)}</div>` +
+    `<label>Top color <input type="color" id="flag-bg" value="${f.bg}"></label>` +
+    `<label>Stripe color <input type="color" id="flag-stripe" value="${f.stripe}"></label>` +
+    `<div class="flag-symbols">${symbols.map((sym) =>
+      `<button class="flag-sym${sym === f.symbol ? " active" : ""}" data-sym="${sym}">${sym}</button>`).join("")}</div>` +
+    `<button class="btn" id="flag-equip">${shop.flag === "flag-custom" ? "Flag equipped ✓ (tap to unequip)" : "Use my flag"}</button>`;
+  box.appendChild(ed);
+  const save = (patch) => {
+    const next = Object.assign({}, customFlag() || f, patch);
+    try { localStorage.setItem("bs-flag", JSON.stringify(next)); } catch (e) {}
+    renderShop(); renderCountryPicker(); render();
+  };
+  const bg = ed.querySelector("#flag-bg"), stripe = ed.querySelector("#flag-stripe");
+  if (bg) bg.addEventListener("input", () => save({ bg: bg.value }));
+  if (stripe) stripe.addEventListener("input", () => save({ stripe: stripe.value }));
+  if (ed.querySelectorAll) ed.querySelectorAll(".flag-sym").forEach((b) =>
+    b.addEventListener("click", () => save({ symbol: b.dataset.sym })));
+  const equip = ed.querySelector("#flag-equip");
+  if (equip) equip.addEventListener("click", () => {
+    const shop2 = loadShop();
+    shop2.flag = shop2.flag === "flag-custom" ? null : "flag-custom";
+    if (!customFlag()) { try { localStorage.setItem("bs-flag", JSON.stringify(f)); } catch (e) {} }
+    saveShop(shop2);
+    send({ type: "country", country: shop2.flag ? "custom" : myCountry().id });
+    renderShop(); renderCountryPicker(); render();
+  });
+}
+
 /* --------------------- Choose your country --------------------- */
 // Picked while placing ships (default: America). Sets your flag and
 // fleet colors, and your opponent sees your flag too.
@@ -906,11 +951,17 @@ const COUNTRIES = [
   { id: "au", flag: "🇦🇺", name: "Australia", pal: { hull: "#8aa88f", deck: "#68876e", block: "#c9a23a" } },
 ];
 function myCountry() {
+  const shop = loadShop();
+  const f = customFlag();
+  if (shop.flag === "flag-custom" && f) {
+    return { id: "custom", flag: f.symbol, name: "My Flag",
+             pal: { hull: f.bg, deck: f.stripe, block: f.bg } };
+  }
   let id = "us";
   try { id = localStorage.getItem("bs-country") || "us"; } catch (e) {}
   return COUNTRIES.find((c) => c.id === id) || COUNTRIES[0];
 }
-function countryById(id) { return COUNTRIES.find((c) => c.id === id) || COUNTRIES[0]; }
+function countryById(id) { if (id === "custom") return { id, flag: "🏴", name: "Custom Flag" }; return COUNTRIES.find((c) => c.id === id) || COUNTRIES[0]; }
 function renderCountryPicker() {
   const box = document.querySelector("#country-picker");
   if (!box) return;
@@ -1014,6 +1065,7 @@ const SHOP_ITEMS = [
   { id: "weapon-torpedo", kind: "weapon", name: "Torpedo Tubes", price: 200, desc: "Torpedoes skim across the water" },
   { id: "weapon-laser",   kind: "weapon", name: "Laser Cannon",  price: 400, desc: "A laser beam blasts the target" },
   { id: "weapon-nuke",    kind: "weapon", name: "☢️ Nuclear Bombs", price: 600, desc: "Every shot is a mini nuke" },
+  { id: "flag-custom",    kind: "flag",   name: "🎨 Make Your Own Flag", price: 250, desc: "Design your own flag and fleet colors" },
 ];
 const SKIN_PALETTES = {
   "skin-camo": { hull: "#7d9b6a", deck: "#5c7a4c", block: "#4c6a3e" },
@@ -1054,6 +1106,7 @@ function renderShop() {
       return `<div class="shop-item"><div><b>${it.name}</b><br><span>${it.desc}</span></div>` +
         `<button class="btn shop-btn" data-item="${it.id}"${disabled}>${label}</button></div>`;
     }).join("");
+  renderFlagEditor(box);
   if (!box.querySelectorAll) return;
   box.querySelectorAll(".shop-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
