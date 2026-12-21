@@ -437,3 +437,19 @@ body.screen-shake { animation: screen-shake .55s linear; }
   60% { transform: translate(-6px,-4px); }
   80% { transform: translate(5px,4px); }
 }
+
+/* shop weapons fired from your battleship */
+.bomb-projectile--torpedo { animation-name: torpedo-run; font-size: 26px; }
+@keyframes torpedo-run {
+  0% { transform: translate(-50%,-50%) scale(.8); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1); opacity: 1; }
+}
+.bomb-projectile--nuke { font-size: 40px; filter: drop-shadow(0 0 16px rgba(120,255,120,.95)); }
+.laser-beam {
+  position: fixed; z-index: 60; pointer-events: none; height: 6px;
+  transform-origin: 0 50%; border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255,80,80,.2), #ff3b30 30%, #fff 55%, #ff3b30);
+  box-shadow: 0 0 18px rgba(255,60,50,.95), 0 0 42px rgba(255,60,50,.6);
+  animation: laser-blast .45s ease-out forwards;
+}
+@keyframes laser-blast { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }

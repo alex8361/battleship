@@ -73,7 +73,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v14";
+const BUILD = "v15";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -706,6 +706,8 @@ function onShotResult(msg) {
   playShotSound(msg.outcome);
   if (msg.outcome === "sink" && Array.isArray(msg.cells)) {
     setTimeout(() => nuclearExplosion(els.enemyBoard, msg.cells), 350);
+  } else if (msg.outcome === "hit" && loadShop().weapon === "weapon-nuke") {
+    setTimeout(() => nuclearExplosion(els.enemyBoard, [[r, c]]), 350);
   }
   setTimeout(() => { if (STATE.lastOutgoing && Date.now() - STATE.lastOutgoing.at >= 1000) { STATE.lastOutgoing = null; render(); } }, 1050);
   if (msg.shipName && FLEET.some((f) => f.name === msg.shipName)) {
@@ -895,13 +897,31 @@ function ownBattleshipCell() {
   return p ? [p.row, p.col] : [5, 5];
 }
 // A bomb arcs out of your battleship and lands on the target cell.
-function launchBomb(fromBoard, fr, fc, toBoard, tr, tc) {
+function launchBomb(fromBoard, fr, fc, toBoard, tr, tc, useWeapon) {
   const from = cellCenter(fromBoard, fr, fc);
   const to = cellCenter(toBoard, tr, tc);
   if (!from || !to || !document.body || !document.body.appendChild) return;
+  const weapon = useWeapon ? loadShop().weapon : null;
+  if (weapon === "weapon-laser") {
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const beam = document.createElement("div");
+    beam.className = "laser-beam";
+    beam.style.left = from.x + "px";
+    beam.style.top = from.y + "px";
+    beam.style.width = Math.hypot(dx, dy) + "px";
+    beam.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    document.body.appendChild(beam);
+    tone(0.35, 1400, 180, 0.18, "sawtooth");
+    setTimeout(() => { if (beam.remove) beam.remove(); }, 450);
+    return;
+  }
   const bomb = document.createElement("div");
-  bomb.className = "bomb-projectile";
-  bomb.textContent = "💣";
+  bomb.className = "bomb-projectile" +
+    (weapon === "weapon-torpedo" ? " bomb-projectile--torpedo" : "") +
+    (weapon === "weapon-nuke" ? " bomb-projectile--nuke" : "");
+  bomb.textContent = weapon === "weapon-missile" ? "🚀" :
+    weapon === "weapon-torpedo" ? "🐟" :
+    weapon === "weapon-nuke" ? "☢️" : "💣";
   bomb.style.left = from.x + "px";
   bomb.style.top = from.y + "px";
   bomb.style.setProperty("--dx", (to.x - from.x) + "px");
@@ -945,6 +965,10 @@ const SHOP_ITEMS = [
   { id: "skin-neon",  kind: "skin",  name: "Neon Fleet",   price: 300, desc: "Glowing neon hulls" },
   { id: "ocean-sunset", kind: "ocean", name: "Sunset Ocean", price: 250, desc: "Orange sunset waters" },
   { id: "ocean-night",  kind: "ocean", name: "Night Ocean",  price: 250, desc: "Dark moonlit waters" },
+  { id: "weapon-missile", kind: "weapon", name: "🚀 Missile Launcher", price: 150, desc: "Missiles arc out of your battleship" },
+  { id: "weapon-torpedo", kind: "weapon", name: "Torpedo Tubes", price: 200, desc: "Torpedoes skim across the water" },
+  { id: "weapon-laser",   kind: "weapon", name: "Laser Cannon",  price: 400, desc: "A laser beam blasts the target" },
+  { id: "weapon-nuke",    kind: "weapon", name: "☢️ Nuclear Bombs", price: 600, desc: "Every shot is a mini nuke" },
 ];
 const SKIN_PALETTES = {
   "skin-camo": { hull: "#7d9b6a", deck: "#5c7a4c", block: "#4c6a3e" },
@@ -1263,7 +1287,7 @@ function fire(r, c) {
   if (STATE.enemyShots.has(r + "," + c)) return;
   STATE.awaitingResult = true;
   const [br, bc] = ownBattleshipCell();
-  launchBomb(els.ownBoard, br, bc, els.enemyBoard, r, c);
+  launchBomb(els.ownBoard, br, bc, els.enemyBoard, r, c, true);
   if (!send({ type: "shot", r, c, round: STATE.round })) {
     STATE.awaitingResult = false;
     alert("Not connected to your opponent.");
