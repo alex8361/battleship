@@ -56,6 +56,7 @@ const STATE = {
   lastIncoming: null,         // {r,c,outcome,at} for bomb animation
   lastOutgoing: null,
   opponentCountry: "us",
+  opponentFlagDesign: null,
   // PeerJS plumbing
   peer: null,
   conn: null,
@@ -74,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v17";
+const BUILD = "v18";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -481,7 +482,7 @@ function joinRoom(code, name) {
     const conn = peer.connect('battleship-' + code);
     attachConnection(conn, () => {
       // DataConnection open: say hello; the host's join reply settles us.
-      send({ type: "join", name, country: myCountry().id });
+      send({ type: "join", name, country: myCountry().id, flagDesign: customFlag() });
     });
     conn.on("data", (msg) => {
       if (msg && msg.type === "join" && !settled) {
@@ -540,13 +541,14 @@ function onOpponentJoin(msg) {
   STATE.opponentName =
     (typeof msg.name === "string" && msg.name.trim().slice(0, 16)) || "Opponent";
   if (typeof msg.country === "string") STATE.opponentCountry = msg.country;
+  if (msg.flagDesign) STATE.opponentFlagDesign = msg.flagDesign;
   if (!STATE.isHost && Number.isInteger(msg.round)) STATE.round = msg.round;
   STATE.connected = true;
   STATE.disconnected = false;
   if (STATE.phase === "lobby") STATE.phase = "placing";
   addLog(STATE.opponentName + " joined the game.");
   if (STATE.isHost) {
-    send({ type: "join", name: STATE.name, round: STATE.round, country: myCountry().id });
+    send({ type: "join", name: STATE.name, round: STATE.round, country: myCountry().id, flagDesign: customFlag() });
   }
   showScreen("game");
   render();
@@ -594,7 +596,11 @@ function handleMessage(msg) {
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
       break;
     case "country":
-      if (typeof msg.country === "string") { STATE.opponentCountry = msg.country; render(); }
+      if (typeof msg.country === "string") {
+        STATE.opponentCountry = msg.country;
+        if (msg.flagDesign) STATE.opponentFlagDesign = msg.flagDesign;
+        render();
+      }
       break;
     case "ready":
       if (msg.round !== STATE.round) return;
@@ -617,6 +623,7 @@ function handleMessage(msg) {
         STATE.awaitingResult = false;
         addLog("🏆 " + STATE.name + " wins! All enemy ships sunk.");
         awardWinCoins();
+        showFlagCeremony(true);
         render();
       }
       break;
@@ -682,6 +689,7 @@ function onIncomingShot(msg) {
     STATE.yourTurn = false;
     addLog("🏆 " + STATE.opponentName + " wins! All enemy ships sunk.");
     send({ type: "game_over", winner: STATE.opponentName });
+    showFlagCeremony(false);
   } else {
     // One shot per turn, then it passes to us.
     STATE.yourTurn = true;
@@ -891,6 +899,29 @@ function renderBoards(s) {
 
 
 
+
+/* ------------- Flag ceremony: winner rises, loser lowers ------------- */
+function flagFace(countryId, design) {
+  if (countryId === "custom" && design) return flagPreviewHTML(design, true);
+  return `<span class="ceremony-emoji">${countryById(countryId).flag}</span>`;
+}
+function showFlagCeremony(winnerIsMe) {
+  if (!document.body || !document.body.appendChild) return;
+  const mine = myCountry();
+  const overlay = document.createElement("div");
+  overlay.className = "flag-ceremony";
+  overlay.innerHTML =
+    `<div class="pole-wrap"><div class="pole"></div>` +
+    `<div class="ceremony-flag ${winnerIsMe ? "flag-rise" : "flag-lower"}">${flagFace(mine.id, customFlag())}</div>` +
+    `<div class="pole-label">${mine.flag} You</div></div>` +
+    `<div class="pole-wrap"><div class="pole"></div>` +
+    `<div class="ceremony-flag ${winnerIsMe ? "flag-lower" : "flag-rise"}">${flagFace(STATE.opponentCountry, STATE.opponentFlagDesign)}</div>` +
+    `<div class="pole-label">${countryById(STATE.opponentCountry).flag} ${STATE.opponentName}</div></div>`;
+  overlay.addEventListener("click", () => { if (overlay.remove) overlay.remove(); });
+  document.body.appendChild(overlay);
+  setTimeout(() => { if (overlay.remove) overlay.remove(); }, 4600);
+}
+
 /* --------------------- Custom flag maker --------------------- */
 function customFlag() {
   try { return JSON.parse(localStorage.getItem("bs-flag") || "null"); } catch (e) { return null; }
@@ -930,7 +961,7 @@ function renderFlagEditor(box) {
     shop2.flag = shop2.flag === "flag-custom" ? null : "flag-custom";
     if (!customFlag()) { try { localStorage.setItem("bs-flag", JSON.stringify(f)); } catch (e) {} }
     saveShop(shop2);
-    send({ type: "country", country: shop2.flag ? "custom" : myCountry().id });
+    send({ type: "country", country: shop2.flag ? "custom" : myCountry().id, flagDesign: customFlag() });
     renderShop(); renderCountryPicker(); render();
   });
 }
@@ -973,7 +1004,7 @@ function renderCountryPicker() {
   box.querySelectorAll(".country-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       try { localStorage.setItem("bs-country", btn.dataset.country); } catch (e) {}
-      send({ type: "country", country: btn.dataset.country });
+      send({ type: "country", country: btn.dataset.country, flagDesign: customFlag() });
       renderCountryPicker();
       render();
     });
