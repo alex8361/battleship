@@ -151,9 +151,9 @@ input[type="text"]:focus { border-color: var(--accent); }
 
 .boards {
   display: flex;
+  flex-direction: column;
   gap: 20px;
-  justify-content: center;
-  flex-wrap: wrap;
+  align-items: center;
 }
 .board-figure { margin: 0; }
 .board-cap {

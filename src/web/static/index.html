@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
 
@@ -71,18 +71,18 @@
       <div class="boards">
         <figure class="board-figure">
           <figcaption class="board-cap">
-            <span>🛡️ Your Fleet</span>
-            <span id="cap-own-sub" class="cap-sub"></span>
-          </figcaption>
-          <div id="own-board" class="board board--own"></div>
-        </figure>
-
-        <figure class="board-figure">
-          <figcaption class="board-cap">
             <span>🎯 Enemy Waters</span>
             <span id="cap-enemy-sub" class="cap-sub"></span>
           </figcaption>
           <div id="enemy-board" class="board board--enemy"></div>
+        </figure>
+
+        <figure class="board-figure">
+          <figcaption class="board-cap">
+            <span>🛡️ Your Fleet</span>
+            <span id="cap-own-sub" class="cap-sub"></span>
+          </figcaption>
+          <div id="own-board" class="board board--own"></div>
         </figure>
       </div>
 
@@ -144,6 +144,6 @@
 </section>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
