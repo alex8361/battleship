@@ -77,7 +77,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v27";
+const BUILD = "v28";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1287,6 +1287,13 @@ const SHOP_ITEMS = [
   { id: "skin-camo",  kind: "skin",  name: "Camo Fleet",   price: 200, desc: "Green camouflage warships" },
   { id: "skin-gold",  kind: "skin",  name: "Golden Fleet", price: 500, desc: "Solid gold flagship look" },
   { id: "skin-neon",  kind: "skin",  name: "Neon Fleet",   price: 300, desc: "Glowing neon hulls" },
+  { id: "skin-candy",   kind: "skin",  name: "🍬 Candy Fleet",   price: 250, desc: "Pink candy-coated warships" },
+  { id: "skin-ice",     kind: "skin",  name: "🧊 Ice Fleet",     price: 300, desc: "Frozen pale-blue warships" },
+  { id: "skin-pirate",  kind: "skin",  name: "🏴‍☠️ Pirate Fleet",  price: 350, desc: "Black pirate warships" },
+  { id: "skin-lava",    kind: "skin",  name: "🌋 Lava Fleet",    price: 450, desc: "Molten red-hot warships" },
+  { id: "skin-rainbow", kind: "skin",  name: "🌈 Rainbow Fleet", price: 600, desc: "Bright rainbow warships" },
+  { id: "skin-stealth", kind: "skin",  name: "🕶️ Stealth Fleet", price: 700, desc: "Dark stealth warships" },
+  { id: "skin-crystal", kind: "skin",  name: "💎 Crystal Fleet", price: 900, desc: "Sparkling crystal warships" },
   { id: "ocean-sunset", kind: "ocean", name: "Sunset Ocean", price: 250, desc: "Orange sunset waters" },
   { id: "ocean-night",  kind: "ocean", name: "Night Ocean",  price: 250, desc: "Dark moonlit waters" },
   { id: "weapon-missile", kind: "weapon", name: "🚀 Missile Launcher", price: 150, desc: "Missiles arc out of your battleship" },
@@ -1326,6 +1333,13 @@ const SKIN_PALETTES = {
   "skin-camo": { hull: "#7d9b6a", deck: "#5c7a4c", block: "#4c6a3e" },
   "skin-gold": { hull: "#e8c65a", deck: "#c9a23a", block: "#a8842c" },
   "skin-neon": { hull: "#39e6d4", deck: "#1fb6a6", block: "#128a7d" },
+  "skin-candy": { hull: "#f6a8c9", deck: "#ee7fae", block: "#d94f8c" },
+  "skin-ice": { hull: "#cfeef7", deck: "#9fd4e8", block: "#5fa8c9" },
+  "skin-pirate": { hull: "#3a3f45", deck: "#23272c", block: "#8a6d3b" },
+  "skin-lava": { hull: "#e2542e", deck: "#b03a1a", block: "#ffd75e" },
+  "skin-rainbow": { hull: "#f28ba8", deck: "#7ec8e3", block: "#ffd75e" },
+  "skin-stealth": { hull: "#2c3844", deck: "#1a232d", block: "#39e6d4" },
+  "skin-crystal": { hull: "#bfe9ff", deck: "#8fd0f5", block: "#ffffff" },
 };
 function loadShop() {
   try { return JSON.parse(localStorage.getItem("bs-shop") || "{}"); } catch (e) { return {}; }
