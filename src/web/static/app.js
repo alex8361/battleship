@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v19";
+const BUILD = "v20";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1139,12 +1139,24 @@ const SHOP_ITEMS = [
   { id: "emoji-sea",      kind: "emoji",  name: "⚓ Emoji Pack: Sea",    price: 200, desc: "10 ocean emojis to use in game" },
   { id: "emoji-battle",   kind: "emoji",  name: "💥 Emoji Pack: Battle", price: 200, desc: "10 battle emojis to use in game" },
   { id: "emoji-animals",  kind: "emoji",  name: "🐶 Emoji Pack: Animals", price: 200, desc: "10 animal emojis to use in game" },
+  { id: "emoji-food",     kind: "emoji",  name: "🍕 Emoji Pack: Food",    price: 200, desc: "10 food emojis to use in game" },
+  { id: "emoji-sports",   kind: "emoji",  name: "⚽ Emoji Pack: Sports",  price: 200, desc: "10 sports emojis to use in game" },
+  { id: "emoji-sky",      kind: "emoji",  name: "🌈 Emoji Pack: Sky",     price: 200, desc: "10 sky & weather emojis to use in game" },
+  { id: "emoji-vehicles", kind: "emoji",  name: "🚗 Emoji Pack: Vehicles", price: 200, desc: "10 vehicle emojis to use in game" },
+  { id: "emoji-hearts",   kind: "emoji",  name: "❤️ Emoji Pack: Hearts",  price: 200, desc: "10 heart emojis to use in game" },
+  { id: "emoji-music",    kind: "emoji",  name: "🎵 Emoji Pack: Music",   price: 200, desc: "10 music emojis to use in game" },
 ];
 const EMOJI_PACKS = {
   "emoji-faces": ["😀","😂","😍","😎","🤔","😱","😡","🥳","😴","🤯"],
   "emoji-sea": ["⚓","🚢","🌊","🐙","🦈","🐳","🏝️","🧭","🔱","🪸"],
   "emoji-battle": ["💥","🔥","🎯","💣","🚀","🛡️","⚔️","🏆","☠️","🚨"],
   "emoji-animals": ["🐶","🐱","🦁","🐼","🦊","🐸","🦄","🐢","🦉","🐺"],
+  "emoji-food": ["🍕","🍔","🍟","🌮","🍣","🍩","🍦","🍎","🍓","🥑"],
+  "emoji-sports": ["⚽","🏀","🏈","⚾","🎾","🏆","🥇","🏄","🏊","🚴"],
+  "emoji-sky": ["☀️","🌙","⭐","🌈","⚡","❄️","🔥","💧","🌪️","☁️"],
+  "emoji-vehicles": ["🚗","✈️","🚁","🚀","🚂","🚲","🛸","🚤","🏎️","🚌"],
+  "emoji-hearts": ["❤️","💙","💚","💛","💜","🖤","🤍","💔","💖","✨"],
+  "emoji-music": ["🎵","🎸","🎹","🥁","🎤","🎧","🎺","🎻","🪕","🎷"],
 };
 const SKIN_PALETTES = {
   "skin-camo": { hull: "#7d9b6a", deck: "#5c7a4c", block: "#4c6a3e" },
