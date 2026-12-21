@@ -77,7 +77,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v31";
+const BUILD = "v32";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -602,6 +602,9 @@ function handleMessage(msg) {
         addChatMessage(STATE.opponentName || "Opponent", msg.text.slice(0, 200), false);
       }
       break;
+    case "anim":
+      if (typeof msg.anim === "string" && ANIMATIONS[msg.anim]) showAnimation(msg.anim, false);
+      break;
     case "emoji":
       if (typeof msg.emoji === "string" && msg.emoji.length <= 8) showFloatingEmoji(msg.emoji, false);
       break;
@@ -1000,6 +1003,47 @@ function showFloatingEmoji(emoji, mine) {
   setTimeout(() => { if (el.remove) el.remove(); }, 2600);
 }
 
+/* ------------- Buyable animations to send your opponent ------------- */
+const ANIMATIONS = {
+  "anim-fireworks": { icon: "🎆", label: "Fireworks", parts: ["🎆","🎇","✨","🎆","💥","✨"] },
+  "anim-wave":      { icon: "🌊", label: "Tidal Wave", parts: ["🌊"] },
+  "anim-shark":     { icon: "🦈", label: "Shark Attack", parts: ["🦈","💦","🦈"] },
+  "anim-heli":      { icon: "🚁", label: "Helicopter", parts: ["🚁","💨"] },
+  "anim-volcano":   { icon: "🌋", label: "Volcano", parts: ["🌋","🔥","💥","🔥"] },
+  "anim-ufo":       { icon: "🛸", label: "UFO", parts: ["🛸","✨","👽"] },
+};
+function ownedAnimations() {
+  const owned = loadShop().owned || [];
+  return Object.keys(ANIMATIONS).filter((id) => owned.includes(id));
+}
+function renderAnimBar() {
+  const bar = document.querySelector("#anim-bar");
+  if (!bar) return;
+  const anims = ownedAnimations();
+  bar.innerHTML = anims.length
+    ? `<span class="emoji-hint">Send animation:</span>` + anims.map((id) =>
+        `<button class="emoji-btn anim-btn" data-anim="${id}" title="${ANIMATIONS[id].label}">${ANIMATIONS[id].icon}</button>`).join("")
+    : `<span class="emoji-hint">No animations yet — buy one in the shop (500 coins)</span>`;
+  if (!bar.querySelectorAll) return;
+  bar.querySelectorAll(".anim-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showAnimation(btn.dataset.anim, true);
+      send({ type: "anim", anim: btn.dataset.anim });
+    });
+  });
+}
+function showAnimation(id, mine) {
+  const anim = ANIMATIONS[id];
+  if (!anim || !document.body || !document.body.appendChild) return;
+  const stage = document.createElement("div");
+  stage.className = "anim-stage anim-stage--" + id.replace("anim-", "");
+  stage.innerHTML = anim.parts.map((p, i) =>
+    `<span class="anim-part anim-part--${i}">${p}</span>`).join("") +
+    `<span class="anim-caption">${mine ? "You sent" : STATE.opponentName + " sent"}: ${anim.label}!</span>`;
+  document.body.appendChild(stage);
+  setTimeout(() => { if (stage.remove) stage.remove(); }, 3400);
+}
+
 /* ------------- Flag ceremony: winner rises, loser lowers ------------- */
 function flagFace(countryId, design) {
   if (countryId === "custom" && design) return flagPreviewHTML(design, true);
@@ -1106,7 +1150,7 @@ function renderCountryPicker() {
       try { localStorage.setItem("bs-country", btn.dataset.country); } catch (e) {}
       send({ type: "country", country: btn.dataset.country, flagDesign: customFlag() });
       renderCountryPicker();
-  renderEmojiBar();
+  renderEmojiBar(); renderAnimBar();
       render();
     });
   });
@@ -1317,6 +1361,12 @@ const SHOP_ITEMS = [
   { id: "weapon-shark",   kind: "weapon", name: "🦈 Shark Torpedo", price: 350, desc: "A shark torpedo hunts the target" },
   { id: "weapon-plasma",  kind: "weapon", name: "🔮 Plasma Cannon", price: 500, desc: "A glowing plasma ball" },
   { id: "weapon-railgun", kind: "weapon", name: "⚡ Railgun", price: 800, desc: "A lightning-fast railgun slug" },
+  { id: "anim-fireworks", kind: "anim", name: "🎆 Animation: Fireworks", price: 500, desc: "Send a fireworks show to your opponent" },
+  { id: "anim-wave",      kind: "anim", name: "🌊 Animation: Tidal Wave", price: 500, desc: "Send a giant wave across their screen" },
+  { id: "anim-shark",     kind: "anim", name: "🦈 Animation: Shark Attack", price: 500, desc: "Send a shark swimming at them" },
+  { id: "anim-heli",      kind: "anim", name: "🚁 Animation: Helicopter", price: 500, desc: "Send a helicopter flyby" },
+  { id: "anim-volcano",   kind: "anim", name: "🌋 Animation: Volcano", price: 500, desc: "Send an erupting volcano" },
+  { id: "anim-ufo",       kind: "anim", name: "🛸 Animation: UFO", price: 500, desc: "Send a UFO with a tractor beam" },
   { id: "flag-custom",    kind: "flag",   name: "🎨 Make Your Own Flag", price: 250, desc: "Design your own flag and fleet colors" },
   { id: "emoji-faces",    kind: "emoji",  name: "😀 Emoji Pack: Faces",  price: 200, desc: "10 face emojis to use in game" },
   { id: "emoji-sea",      kind: "emoji",  name: "⚓ Emoji Pack: Sea",    price: 200, desc: "10 ocean emojis to use in game" },
@@ -1478,7 +1528,7 @@ function spinWheel() {
     }
     try { localStorage.setItem("bs-wheel", JSON.stringify({ date: todayKey(), result: msg })); } catch (e) {}
     renderShop();
-    renderEmojiBar();
+    renderEmojiBar(); renderAnimBar();
     render();
   }, 4400);
 }
@@ -1492,7 +1542,8 @@ function renderShop() {
     SHOP_ITEMS.map((it) => {
       const owned = (shop.owned || []).includes(it.id);
       const equipped = shop[it.kind] === it.id;
-      const label = equipped ? "Equipped ✓" : owned ? "Equip" : `Buy · ${it.price} 🪙`;
+      const label = it.kind === "anim" && owned ? "Owned ✓"
+        : equipped ? "Equipped ✓" : owned ? "Equip" : `Buy · ${it.price} 🪙`;
       const disabled = !owned && coins < it.price ? " disabled" : "";
       return `<div class="shop-item"><div><b>${it.name}</b><br><span>${it.desc}</span></div>` +
         `<button class="btn shop-btn" data-item="${it.id}"${disabled}>${label}</button></div>`;
@@ -1506,6 +1557,7 @@ function renderShop() {
       const item = SHOP_ITEMS.find((i) => i.id === btn.dataset.item);
       const shop2 = loadShop();
       shop2.owned = shop2.owned || [];
+      if (item.kind === "anim" && shop2.owned.includes(item.id)) return;
       if (!shop2.owned.includes(item.id)) {
         if (getCoins() < item.price) return;
         setCoins(getCoins() - item.price);
@@ -1515,7 +1567,7 @@ function renderShop() {
       saveShop(shop2);
       applyOceanTheme();
       renderShop();
-      renderEmojiBar();
+      renderEmojiBar(); renderAnimBar();
       render();
     });
   });
