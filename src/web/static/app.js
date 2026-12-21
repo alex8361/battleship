@@ -73,7 +73,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v11";
+const BUILD = "v12";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -651,6 +651,7 @@ function onIncomingShot(msg) {
   const res = resolveIncomingShot(r, c);
   if (res.outcome !== "invalid") {
     STATE.lastIncoming = { r, c, outcome: res.outcome, at: Date.now() };
+    playShotSound(res.outcome);
     setTimeout(() => { if (STATE.lastIncoming && Date.now() - STATE.lastIncoming.at >= 1000) { STATE.lastIncoming = null; render(); } }, 1050);
   }
   send({ type: "result", r, c, outcome: res.outcome,
@@ -699,6 +700,7 @@ function onShotResult(msg) {
 
   STATE.enemyShots.set(r + "," + c, msg.outcome);
   STATE.lastOutgoing = { r, c, outcome: msg.outcome, at: Date.now() };
+  playShotSound(msg.outcome);
   setTimeout(() => { if (STATE.lastOutgoing && Date.now() - STATE.lastOutgoing.at >= 1000) { STATE.lastOutgoing = null; render(); } }, 1050);
   if (msg.shipName && FLEET.some((f) => f.name === msg.shipName)) {
     const def = FLEET.find((f) => f.name === msg.shipName);
@@ -871,6 +873,57 @@ function renderBoards(s) {
 }
 
 
+
+/* ------------------------- Sound effects ------------------------- */
+// Synthesized with WebAudio: no audio files needed.
+let audioCtx = null;
+function ensureAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) { /* sound is optional */ }
+}
+document.addEventListener("pointerdown", ensureAudio);
+function noiseBurst(dur, freq, gainVal, type) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const len = Math.floor(audioCtx.sampleRate * dur);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.6);
+  const src = audioCtx.createBufferSource(); src.buffer = buf;
+  const filter = audioCtx.createBiquadFilter(); filter.type = type || "lowpass";
+  filter.frequency.setValueAtTime(freq, t);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.25), t + dur);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(gainVal, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(filter).connect(gain).connect(audioCtx.destination);
+  src.start();
+}
+function tone(dur, from, to, gainVal, type) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(); osc.type = type || "sine";
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(gainVal, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(); osc.stop(t + dur);
+}
+function playShotSound(outcome) {
+  ensureAudio();
+  if (outcome === "miss") { noiseBurst(0.45, 900, 0.25, "bandpass"); tone(0.3, 320, 90, 0.08); }
+  else if (outcome === "hit") { noiseBurst(0.5, 700, 0.5); tone(0.45, 140, 45, 0.5); }
+  else if (outcome === "sink") {
+    noiseBurst(1.4, 500, 0.8); tone(1.2, 110, 28, 0.8);
+    setTimeout(() => noiseBurst(0.8, 350, 0.5), 180);
+    setTimeout(() => tone(0.9, 80, 24, 0.5), 260);
+  }
+}
+
 /* --------------------- 3D ship artwork (SVG) --------------------- */
 // Solid-filled top-down warships. No gradient paint servers: solid fills
 // render identically everywhere and never look hollow/transparent.
@@ -982,6 +1035,20 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
     }
   }
   renderShipOverlays(container, isEnemy);
+  if (isEnemy && shootable) {
+    const scope = document.createElement("div");
+    scope.className = "gun-scope";
+    scope.style.display = "none";
+    container.appendChild(scope);
+    container.onmousemove = container.ontouchmove = (ev) => {
+      const cellEl = ev.target && ev.target.classList && ev.target.classList.contains("cell") ? ev.target : null;
+      if (!cellEl) { scope.style.display = "none"; return; }
+      scope.style.display = "block";
+      scope.style.left = `calc(26px + ${cellEl.dataset.c} * var(--cell) - var(--cell) * .55)`;
+      scope.style.top = `calc(26px + ${cellEl.dataset.r} * var(--cell) - var(--cell) * .55)`;
+    };
+    container.onmouseleave = () => { scope.style.display = "none"; };
+  }
   const bomb = isEnemy ? STATE.lastOutgoing : STATE.lastIncoming;
   if (bomb && Date.now() - bomb.at < 1000) {
     const el = document.createElement("div");
