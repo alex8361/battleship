@@ -75,7 +75,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v24";
+const BUILD = "v25";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1131,7 +1131,7 @@ function firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon) {
     x: fx + (tx - fx) * t,
     y: fy + (ty - fy) * t - lift * 4 * t * (1 - t),
   });
-  const ZOOM = 480, FLIGHT = weapon === "weapon-laser" ? 420 : 950, HOLD = 420, BACK = 480;
+  const ZOOM = 750, FLIGHT = weapon === "weapon-laser" ? 800 : 1800, HOLD = 700, BACK = 700;
   const total = ZOOM + FLIGHT + HOLD + BACK;
   const camFrames = [
     { transform: "translate(0px,0px) scale(1)", offset: 0 },
