@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v45";
+const BUILD = "v46";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1426,6 +1426,14 @@ const ANIMATIONS = {
   "anim-heli":      { icon: "🚁", label: "Helicopter", parts: ["🚁","💨"] },
   "anim-volcano":   { icon: "🌋", label: "Volcano", parts: ["🌋","🔥","💥","🔥"] },
   "anim-ufo":       { icon: "🛸", label: "UFO", parts: ["🛸","✨","👽"] },
+  "anim-kraken":    { icon: "🐙", label: "Kraken", parts: ["🐙","💦","🫧","💦"] },
+  "anim-whale":     { icon: "🐳", label: "Whale Breach", parts: ["🐳","💦","💦"] },
+  "anim-tornado":   { icon: "🌪️", label: "Tornado", parts: ["🌪️","🍃","💨"] },
+  "anim-lightning": { icon: "⚡", label: "Lightning Storm", parts: ["⛈️","⚡","⚡","⚡"] },
+  "anim-confetti":  { icon: "🎉", label: "Confetti Cannon", parts: ["🎉","🎊","✨","🎊","🎉","✨"] },
+  "anim-dragon":    { icon: "🐉", label: "Dragon", parts: ["🐉","🔥","🔥"] },
+  "anim-rocket":    { icon: "🚀", label: "Rocket Launch", parts: ["🚀","🔥","💨"] },
+  "anim-snow":      { icon: "☃️", label: "Snowstorm", parts: ["☃️","❄️","❄️","❄️","❄️","❄️"] },
 };
 function ownedAnimations() {
   const owned = loadShop().owned || [];
@@ -1850,6 +1858,14 @@ const SHOP_ITEMS = [
   { id: "anim-heli",      kind: "anim", name: "🚁 Animation: Helicopter", price: 500, desc: "Send a helicopter flyby" },
   { id: "anim-volcano",   kind: "anim", name: "🌋 Animation: Volcano", price: 500, desc: "Send an erupting volcano" },
   { id: "anim-ufo",       kind: "anim", name: "🛸 Animation: UFO", price: 500, desc: "Send a UFO with a tractor beam" },
+  { id: "anim-kraken",    kind: "anim", name: "🐙 Animation: Kraken", price: 500, desc: "Release the kraken on their screen" },
+  { id: "anim-whale",     kind: "anim", name: "🐳 Animation: Whale Breach", price: 500, desc: "A giant whale leaps across their screen" },
+  { id: "anim-tornado",   kind: "anim", name: "🌪️ Animation: Tornado", price: 500, desc: "Send a tornado spinning through" },
+  { id: "anim-lightning", kind: "anim", name: "⚡ Animation: Lightning Storm", price: 500, desc: "Lightning crashes over their fleet" },
+  { id: "anim-confetti",  kind: "anim", name: "🎉 Animation: Confetti Cannon", price: 500, desc: "Blast confetti everywhere" },
+  { id: "anim-dragon",    kind: "anim", name: "🐉 Animation: Dragon", price: 500, desc: "A dragon flies by breathing fire" },
+  { id: "anim-rocket",    kind: "anim", name: "🚀 Animation: Rocket Launch", price: 500, desc: "Launch a rocket off their screen" },
+  { id: "anim-snow",      kind: "anim", name: "☃️ Animation: Snowstorm", price: 500, desc: "Bury them in a snowstorm" },
   { id: "special-double", kind: "special", name: "💥 Special: Double Strike", price: 500, desc: "Fire at two cells in one turn (every 10 turns)" },
   { id: "special-second", kind: "special", name: "🎯 Special: Second Chance", price: 400, desc: "If your shot misses, fire again (every 10 turns)" },
   { id: "special-freeze", kind: "special", name: "❄️ Special: Freeze", price: 600, desc: "Freeze your opponent — they lose a turn (every 10 turns)" },

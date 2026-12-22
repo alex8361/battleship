@@ -707,3 +707,46 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
   .game-grid { grid-template-columns: 1fr; }
   .board--enemy, .board--own { --cell: calc((100vw - 48px) / 10); }
 }
+
+/* more buyable animations */
+.anim-stage--kraken .anim-part--0 { font-size: 210px; left: 50%; bottom: -6vh; animation: kraken-rise 3.2s ease-in-out forwards; }
+.anim-stage--kraken .anim-part--1 { font-size: 70px; left: 34%; bottom: 10vh; animation: fw-pop 1s ease-out infinite; }
+.anim-stage--kraken .anim-part--2 { font-size: 56px; left: 58%; bottom: 26vh; animation: fw-pop 1.2s ease-out .3s infinite; }
+.anim-stage--kraken .anim-part--3 { font-size: 64px; left: 66%; bottom: 8vh; animation: fw-pop .9s ease-out .5s infinite; }
+@keyframes kraken-rise { 0% { transform: translateX(-50%) translateY(55%);} 35%,75% { transform: translateX(-50%) translateY(0) rotate(-3deg);} 100% { transform: translateX(-50%) translateY(60%); opacity: 0; } }
+.anim-stage--whale .anim-part--0 { font-size: 190px; left: -220px; bottom: 14vh; animation: whale-leap 3.2s ease-in-out forwards; }
+.anim-stage--whale .anim-part--1 { font-size: 72px; left: 30%; bottom: 8vh; animation: fw-pop 1.1s .8s ease-out infinite; opacity: 0; }
+.anim-stage--whale .anim-part--2 { font-size: 84px; left: 68%; bottom: 8vh; animation: fw-pop 1.1s 2s ease-out infinite; opacity: 0; }
+@keyframes whale-leap { 0% { transform: translate(0,60px) rotate(-18deg);} 45% { transform: translate(48vw,-24vh) rotate(8deg);} 100% { transform: translate(118vw,70px) rotate(24deg);} }
+.anim-stage--tornado .anim-part--0 { font-size: 230px; left: -240px; bottom: 6vh; animation: tornado-spin 3.2s linear forwards; }
+.anim-stage--tornado .anim-part--1 { font-size: 64px; left: -140px; bottom: 38vh; animation: shark-swim 3.2s linear .2s forwards; }
+.anim-stage--tornado .anim-part--2 { font-size: 72px; left: -160px; bottom: 18vh; animation: shark-swim 3.2s linear .45s forwards; }
+@keyframes tornado-spin { 0% { transform: translateX(0) rotate(0);} 100% { transform: translateX(122vw) rotate(720deg);} }
+.anim-stage--lightning .anim-part--0 { font-size: 170px; left: 50%; top: 2vh; transform: translateX(-50%); animation: volcano-shake .3s linear infinite; }
+.anim-stage--lightning .anim-part--1 { font-size: 110px; left: 30%; top: 30vh; animation: bolt-flash .55s steps(1) infinite; }
+.anim-stage--lightning .anim-part--2 { font-size: 140px; left: 52%; top: 26vh; animation: bolt-flash .55s steps(1) .2s infinite; }
+.anim-stage--lightning .anim-part--3 { font-size: 96px; left: 70%; top: 34vh; animation: bolt-flash .55s steps(1) .38s infinite; }
+@keyframes bolt-flash { 0%,55% { opacity: 1; transform: scale(1);} 56%,100% { opacity: 0; transform: scale(1.25);} }
+.anim-stage--confetti .anim-part { animation: confetti-fall 3.2s ease-in forwards; }
+.anim-stage--confetti .anim-part--0 { font-size: 110px; left: 6%; top: -12vh; }
+.anim-stage--confetti .anim-part--1 { font-size: 84px; left: 24%; top: -12vh; animation-delay: .25s; }
+.anim-stage--confetti .anim-part--2 { font-size: 64px; left: 42%; top: -12vh; animation-delay: .5s; }
+.anim-stage--confetti .anim-part--3 { font-size: 92px; left: 60%; top: -12vh; animation-delay: .15s; }
+.anim-stage--confetti .anim-part--4 { font-size: 104px; left: 78%; top: -12vh; animation-delay: .4s; }
+.anim-stage--confetti .anim-part--5 { font-size: 60px; left: 90%; top: -12vh; animation-delay: .65s; }
+@keyframes confetti-fall { 0% { transform: translateY(0) rotate(0);} 100% { transform: translateY(118vh) rotate(540deg);} }
+.anim-stage--dragon .anim-part--0 { font-size: 190px; left: -220px; top: 12vh; animation: heli-fly 3.2s ease-in-out forwards; }
+.anim-stage--dragon .anim-part--1 { font-size: 84px; left: -120px; top: 30vh; animation: heli-fly 3.2s ease-in-out .35s forwards; }
+.anim-stage--dragon .anim-part--2 { font-size: 64px; left: -100px; top: 40vh; animation: heli-fly 3.2s ease-in-out .6s forwards; }
+.anim-stage--rocket .anim-part--0 { font-size: 170px; left: 50%; bottom: -4vh; animation: rocket-up 3.2s ease-in forwards; }
+.anim-stage--rocket .anim-part--1 { font-size: 96px; left: 47%; bottom: 2vh; animation: fw-pop .7s ease-out infinite; }
+.anim-stage--rocket .anim-part--2 { font-size: 110px; left: 40%; bottom: -2vh; animation: fw-pop 1s ease-out .2s infinite; }
+@keyframes rocket-up { 0% { transform: translateX(-50%) translateY(0);} 18% { transform: translateX(-50%) translateY(-4vh);} 100% { transform: translateX(-30%) translateY(-125vh) rotate(14deg);} }
+.anim-stage--snow .anim-part--0 { font-size: 170px; left: 50%; bottom: 8vh; transform: translateX(-50%); animation: ceremony-in .6s ease-out; }
+.anim-stage--snow .anim-part--1, .anim-stage--snow .anim-part--2, .anim-stage--snow .anim-part--3,
+.anim-stage--snow .anim-part--4, .anim-stage--snow .anim-part--5 { animation: confetti-fall 3.2s linear forwards; }
+.anim-stage--snow .anim-part--1 { font-size: 72px; left: 10%; top: -10vh; }
+.anim-stage--snow .anim-part--2 { font-size: 56px; left: 30%; top: -10vh; animation-delay: .3s; }
+.anim-stage--snow .anim-part--3 { font-size: 80px; left: 52%; top: -10vh; animation-delay: .55s; }
+.anim-stage--snow .anim-part--4 { font-size: 60px; left: 72%; top: -10vh; animation-delay: .15s; }
+.anim-stage--snow .anim-part--5 { font-size: 68px; left: 88%; top: -10vh; animation-delay: .45s; }
