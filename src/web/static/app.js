@@ -78,7 +78,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v38";
+const BUILD = "v39";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -775,6 +775,20 @@ function handleMessage(msg) {
     case "join":
       // Guest side is settled in joinRoom; here only the host acts.
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
+      break;
+    case "leave":
+      if (STATE.isHost) {
+        // Guest left: back to the lobby, room stays open for a new player.
+        if (STATE.conn) handleDisconnect(STATE.conn);
+      } else {
+        // Host left: the room is deleted for everyone.
+        STATE.leaving = true;
+        STATE.room = null;
+        destroyPeer();
+        try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
+        showScreen("landing");
+        setMsg("The host left — the room is closed.", "err");
+      }
       break;
     case "chat":
       if (typeof msg.text === "string" && msg.text.trim()) {
@@ -2234,12 +2248,16 @@ if (shopOverlayEl) shopOverlayEl.addEventListener("click", (e) => {
 
 function leaveToLanding() {
   STATE.leaving = true;
+  // Tell the other player the room is closing, then unregister from the
+  // broker and forget the saved room so it is NOT restored on return.
+  try { send({ type: "leave" }); } catch (e) { /* ignore */ }
+  STATE.room = null;
   destroyPeer();
   try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
   const url = new URL(location.href);
   url.search = "";
   url.hash = "";
-  location.href = url.toString();
+  setTimeout(() => { location.href = url.toString(); }, 300);
 }
 els.btnLeave.addEventListener("click", leaveToLanding);
 const btnLobbyLeave = document.querySelector("#btn-lobby-leave");
@@ -2273,20 +2291,10 @@ function init() {
   observer.observe(els.game, { attributes: true, attributeFilter: ["class"] });
 
   const q = readRoomFromURL();
-  let saved = null;
-  try { saved = JSON.parse(sessionStorage.getItem("bs") || "null"); } catch (e) {}
-
-  // 1) Returning to our own game (refresh): a host re-registers the same
-  //    room code, a guest rejoins it. A different ?room= link wins over
-  //    whatever game this tab was in before.
-  if (saved && saved.room && typeof saved.slot === "number" &&
-      (!q || q === saved.room)) {
-    if (saved.name) els.name.value = saved.name;
-    if (saved.slot === 0) createHost(saved.name || "Host", saved.room);
-    else joinRoom(saved.room, saved.name || "Player");
-    return;
-  }
-  // 2) Fresh arrival on a shared ?room= link: prefill and auto-join.
+  // Exiting a room deletes it: a saved room is never restored, so
+  // coming back to the site starts fresh on the landing screen.
+  try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
+  // Fresh arrival on a shared ?room= link: prefill and auto-join.
   if (q) {
     els.joinBox.classList.remove("hidden");
     els.code.value = q;
