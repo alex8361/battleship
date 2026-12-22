@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v42";
+const BUILD = "v43";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -258,7 +258,7 @@ function fleetComplete() {
 // where outcome is "miss" | "hit" | "sink" ("invalid" for a duplicate or
 // out-of-bounds shot), shipName is null on a miss, and cells lists the
 // sunk ship's cells (empty otherwise).
-function resolveIncomingShot(r, c) {
+function resolveIncomingShot(r, c, oneShot) {
   if (!inBounds(r, c) || STATE.incomingShots.has(r + "," + c)) {
     return { outcome: "invalid", shipName: null, cells: [] };
   }
@@ -268,7 +268,12 @@ function resolveIncomingShot(r, c) {
     if (!p) continue;
     const cells = shipCells(f.name, f.length, p.row, p.col, p.orientation);
     if (cells.some(([rr, cc]) => rr === r && cc === c)) {
-      STATE.ownShipHits[f.name] = (STATE.ownShipHits[f.name] || 0) + 1;
+      if (STATE.shieldUp) {
+        STATE.shieldUp = false;
+        return { outcome: "miss", shipName: null, cells: [], shieldBlocked: true };
+      }
+      STATE.ownShipHits[f.name] = oneShot ? f.length
+        : (STATE.ownShipHits[f.name] || 0) + 1;
       const sunk = STATE.ownShipHits[f.name] >= f.length;
       return {
         outcome: sunk ? "sink" : "hit",
@@ -365,22 +370,34 @@ function aiReceive(msg) {
   if (!msg || typeof msg.type !== "string") return;
   if (msg.type === "shot") {
     const { r, c } = msg;
-    let outcome = "miss", shipName = null, cells = [];
-    for (const spec of AI.fleet) {
-      const def = FLEET.find((f) => f.name === spec.name);
-      const sc = shipCells(spec.name, def.length, spec.row, spec.col, spec.orientation);
-      if (sc.some(([rr, cc]) => rr === r && cc === c)) {
-        AI.hits[spec.name] = (AI.hits[spec.name] || 0) + 1;
-        shipName = spec.name;
-        if (AI.hits[spec.name] >= def.length) { outcome = "sink"; cells = sc; }
-        else outcome = "hit";
-        break;
+    const aiResolve = (rr, cc, oneShot) => {
+      for (const spec of AI.fleet) {
+        const def = FLEET.find((f) => f.name === spec.name);
+        const sc = shipCells(spec.name, def.length, spec.row, spec.col, spec.orientation);
+        if (sc.some(([sr, scl]) => sr === rr && scl === cc)) {
+          AI.hits[spec.name] = oneShot ? def.length : (AI.hits[spec.name] || 0) + 1;
+          const sunk = AI.hits[spec.name] >= def.length;
+          return { outcome: sunk ? "sink" : "hit", shipName: spec.name,
+                   cells: sunk ? sc : [] };
+        }
+      }
+      return { outcome: "miss", shipName: null, cells: [] };
+    };
+    const main = aiResolve(r, c, !!msg.oneShot);
+    let { outcome, shipName, cells } = main;
+    const extra = [];
+    if (msg.carpet) {
+      for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nr = r + dr, nc = c + dc;
+        if (!inBounds(nr, nc)) continue;
+        const er = aiResolve(nr, nc, false);
+        extra.push({ r: nr, c: nc, ...er });
       }
     }
     const round = STATE.round;
     setTimeout(() => {
       if (!STATE.vsComputer || STATE.round !== round) return;
-      handleMessage({ type: "result", r, c, outcome, shipName, cells, round });
+      handleMessage({ type: "result", r, c, outcome, shipName, cells, extra, round });
       if (AI.fleet.every((s) => (AI.hits[s.name] || 0) >=
           FLEET.find((f) => f.name === s.name).length)) {
         setTimeout(() => handleMessage({ type: "game_over" }), 600);
@@ -408,6 +425,14 @@ function aiReceive(msg) {
     }, 400);
   } else if (msg.type === "freeze") {
     addLog("❄️ You froze the computer — it loses its next turn!");
+  } else if (msg.type === "repair") {
+    for (const cell of (msg.cells || []))
+      if (Array.isArray(cell)) {
+        AI.shots.delete(cell[0] + "," + cell[1]);
+        AI.unsunkHits.delete(cell[0] + "," + cell[1]);
+      }
+  } else if (msg.type === "shield") {
+    // Computer notes your shield; your own resolve blocks its hit.
   } else if (msg.type === "reveal-request") {
     const afloat = AI.fleet.filter((s) => (AI.hits[s.name] || 0) <
       FLEET.find((f) => f.name === s.name).length);
@@ -881,6 +906,18 @@ function handleMessage(msg) {
       STATE.opponentLeft = true;
       if (STATE.conn) handleDisconnect(STATE.conn);
       break;
+    case "shield":
+      addLog("🛡️ " + STATE.opponentName + " raised a shield!");
+      break;
+    case "repair":
+      if (msg.name && FLEET.some((f) => f.name === msg.name)) {
+        STATE.enemyShipHits[msg.name] = 0;
+        for (const cell of (msg.cells || []))
+          if (Array.isArray(cell)) STATE.enemyShots.delete(cell[0] + "," + cell[1]);
+        addLog("🔧 " + STATE.opponentName + " repaired their " + msg.name + "!");
+        render();
+      }
+      break;
     case "freeze":
       addLog("❄️ " + STATE.opponentName + " froze you — you lose your next turn!");
       break;
@@ -993,7 +1030,16 @@ function onIncomingShot(msg) {
     }
     return;
   }
-  const res = resolveIncomingShot(r, c);
+  const res = resolveIncomingShot(r, c, !!msg.oneShot);
+  let extra = [];
+  if (msg.carpet && res.outcome !== "invalid") {
+    for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nr = r + dr, nc = c + dc;
+      if (!inBounds(nr, nc) || STATE.incomingShots.has(nr + "," + nc)) continue;
+      const er = resolveIncomingShot(nr, nc, false);
+      extra.push({ r: nr, c: nc, outcome: er.outcome, shipName: er.shipName, cells: er.cells });
+    }
+  }
   if (res.outcome !== "invalid") {
     launchBomb(els.enemyBoard, 5, 5, els.ownBoard, r, c);
     if (res.outcome === "hit" || res.outcome === "sink") {
@@ -1008,11 +1054,14 @@ function onIncomingShot(msg) {
     if (res.outcome === "sink") setTimeout(() => nuclearExplosion(els.ownBoard, res.cells), 1050);
   }
   send({ type: "result", r, c, outcome: res.outcome,
-         shipName: res.shipName, cells: res.cells, round: STATE.round });
+         shipName: res.shipName, cells: res.cells, extra,
+         shieldBlocked: !!res.shieldBlocked, round: STATE.round });
   if (res.outcome === "invalid") return;
 
   const label = coordLabel(r, c);
-  if (res.outcome === "miss") {
+  if (res.shieldBlocked) {
+    addLog("🛡️ Your shield blocked " + STATE.opponentName + "'s shot at " + label + "!");
+  } else if (res.outcome === "miss") {
     addLog(STATE.opponentName + " fired " + label + " — miss.");
   } else if (res.outcome === "sink") {
     addLog(STATE.opponentName + " SANK your " + res.shipName + "! (" + label + ")");
@@ -1096,8 +1145,26 @@ function onShotResult(msg) {
     }
   }
 
+  for (const ex of (msg.extra || [])) {
+    if (!Number.isInteger(ex.r) || !Number.isInteger(ex.c)) continue;
+    STATE.enemyShots.set(ex.r + "," + ex.c, ex.outcome);
+    if (ex.shipName && FLEET.some((f) => f.name === ex.shipName)) {
+      const def = FLEET.find((f) => f.name === ex.shipName);
+      STATE.enemyShipHits[ex.shipName] = ex.outcome === "sink" ? def.length
+        : Math.min(def.length, (STATE.enemyShipHits[ex.shipName] || 0) + 1);
+    }
+    if (ex.outcome === "sink" && Array.isArray(ex.cells)) {
+      if (ex.shipName) STATE.enemySunkShips[ex.shipName] = ex.cells;
+      for (const cell of ex.cells)
+        if (Array.isArray(cell) && inBounds(cell[0], cell[1]))
+          STATE.enemyShots.set(cell[0] + "," + cell[1], "sink");
+      addLog("🌊 Carpet Bomb SANK the enemy's " + ex.shipName + "!");
+    }
+  }
   const label = coordLabel(r, c);
-  if (msg.outcome === "miss") {
+  if (msg.shieldBlocked) {
+    addLog("🛡️ " + STATE.opponentName + "'s shield blocked your shot at " + label + "!");
+  } else if (msg.outcome === "miss") {
     addLog(STATE.name + " fired " + label + " — miss.");
   } else if (msg.outcome === "sink") {
     addLog(STATE.name + " SANK the enemy's " + msg.shipName + "! (" + label + ")");
@@ -1113,6 +1180,10 @@ function onShotResult(msg) {
     STATE.armedSpecial = null;
     STATE.yourTurn = true;
     addLog("❄️ Opponent frozen — fire again!");
+  } else if (STATE.armedSpecial === "special-oneshot" ||
+             STATE.armedSpecial === "special-carpet") {
+    STATE.armedSpecial = null;
+    STATE.yourTurn = false;
   } else if (STATE.armedSpecial === "special-second") {
     STATE.armedSpecial = null;
     STATE.yourTurn = msg.outcome === "miss";
@@ -1394,6 +1465,10 @@ const SPECIALS = {
   "special-second": { icon: "🎯", label: "Second Chance" },
   "special-freeze": { icon: "❄️", label: "Freeze" },
   "special-spy":    { icon: "🔭", label: "Spy Satellite" },
+  "special-oneshot": { icon: "☠️", label: "One Shot One Sink" },
+  "special-carpet": { icon: "🌊", label: "Carpet Bomb" },
+  "special-shield": { icon: "🛡️", label: "Shield" },
+  "special-repair": { icon: "🔧", label: "Repair" },
 };
 const SPECIAL_COOLDOWN = 10;
 function specialReadyIn(id) {
@@ -1422,7 +1497,23 @@ function useSpecial(id) {
   if (!SPECIALS[id] || specialReadyIn(id) > 0) return;
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
   STATE.specialLastUsed[id] = STATE.turnCount;
-  if (id === "special-spy") {
+  if (id === "special-shield") {
+    STATE.shieldUp = true;
+    send({ type: "shield" });
+    addLog("🛡️ Shield up — the next enemy hit will be blocked!");
+  } else if (id === "special-repair") {
+    const damaged = FLEET.filter((f) => STATE.placed[f.name] &&
+      (STATE.ownShipHits[f.name] || 0) > 0 &&
+      (STATE.ownShipHits[f.name] || 0) < f.length)
+      .sort((x, y) => (STATE.ownShipHits[y.name] || 0) - (STATE.ownShipHits[x.name] || 0))[0];
+    if (!damaged) { addLog("🔧 No damaged ship to repair."); STATE.specialLastUsed[id] = undefined; delete STATE.specialLastUsed[id]; renderSpecialBar(); return; }
+    const p = STATE.placed[damaged.name];
+    const cells = shipCells(damaged.name, damaged.length, p.row, p.col, p.orientation);
+    STATE.ownShipHits[damaged.name] = 0;
+    for (const [rr, cc] of cells) STATE.incomingShots.delete(rr + "," + cc);
+    send({ type: "repair", name: damaged.name, cells });
+    addLog("🔧 Repaired your " + damaged.name + " — good as new!");
+  } else if (id === "special-spy") {
     addLog("🔭 Spy Satellite scanning the enemy fleet…");
     send({ type: "reveal-request" });
   } else {
@@ -1763,6 +1854,10 @@ const SHOP_ITEMS = [
   { id: "special-second", kind: "special", name: "🎯 Special: Second Chance", price: 400, desc: "If your shot misses, fire again (every 10 turns)" },
   { id: "special-freeze", kind: "special", name: "❄️ Special: Freeze", price: 600, desc: "Freeze your opponent — they lose a turn (every 10 turns)" },
   { id: "special-spy",    kind: "special", name: "🔭 Special: Spy Satellite", price: 700, desc: "See where one enemy ship is hiding (every 10 turns)" },
+  { id: "special-oneshot", kind: "special", name: "☠️ Special: One Shot One Sink", price: 900, desc: "One hit sinks the WHOLE ship (every 10 turns)" },
+  { id: "special-carpet", kind: "special", name: "🌊 Special: Carpet Bomb", price: 800, desc: "Blast a cell plus its 4 neighbours (every 10 turns)" },
+  { id: "special-shield", kind: "special", name: "🛡️ Special: Shield", price: 500, desc: "Block the next enemy hit (every 10 turns)" },
+  { id: "special-repair", kind: "special", name: "🔧 Special: Repair", price: 500, desc: "Repair your most damaged ship (every 10 turns)" },
   { id: "flag-custom",    kind: "flag",   name: "🎨 Make Your Own Flag", price: 250, desc: "Design your own flag and fleet colors" },
   { id: "emoji-faces",    kind: "emoji",  name: "😀 Emoji Pack: Faces",  price: 200, desc: "10 face emojis to use in game" },
   { id: "emoji-sea",      kind: "emoji",  name: "⚓ Emoji Pack: Sea",    price: 200, desc: "10 ocean emojis to use in game" },
@@ -2272,7 +2367,9 @@ function fire(r, c) {
   const secondChance = STATE.armedSpecial === "special-second";
   // The weapon launches when the result comes back, so the camera can
   // follow it ONLY when the shot sinks a ship (see onShotResult).
-  if (!send({ type: "shot", r, c, round: STATE.round, again, secondChance })) {
+  if (!send({ type: "shot", r, c, round: STATE.round, again, secondChance,
+              oneShot: STATE.armedSpecial === "special-oneshot",
+              carpet: STATE.armedSpecial === "special-carpet" })) {
     STATE.awaitingResult = false;
     alert("Not connected to your opponent.");
     return;
