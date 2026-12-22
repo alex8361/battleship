@@ -1,5 +1,12 @@
 # Battleship
 
+
+> **Fan-made project:** This is a free, non-profit, fan-made game inspired by the classic
+> naval guessing game. It is not affiliated with, endorsed by, or sponsored by Hasbro.
+> "Battleship" is a trademark of Hasbro. All code and artwork in this repository are
+> original and released under the [MIT License](LICENSE).
+
+
 ## ▶️ Play online: https://alex8361.github.io/battleship/
 
 **[Play Battleship in your browser](https://alex8361.github.io/battleship/)** —
