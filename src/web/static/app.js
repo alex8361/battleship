@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v46";
+const BUILD = "v47";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1455,6 +1455,23 @@ function renderAnimBar() {
     });
   });
 }
+function renderAnimPicker() {
+  const box = document.querySelector("#anim-picker");
+  if (!box) return;
+  const anims = ownedAnimations();
+  box.innerHTML = anims.length
+    ? anims.map((id) =>
+        `<button class="btn anim-pick-btn" data-anim="${id}">${ANIMATIONS[id].icon} ${ANIMATIONS[id].label}</button>`).join("")
+    : `<p class="emoji-hint">No animations yet — buy one in the 🛒 Shop (500 coins), then send it from here.</p>`;
+  if (!box.querySelectorAll) return;
+  box.querySelectorAll(".anim-pick-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showAnimation(btn.dataset.anim, true);
+      send({ type: "anim", anim: btn.dataset.anim });
+      box.classList.add("hidden");
+    });
+  });
+}
 function showAnimation(id, mine) {
   const anim = ANIMATIONS[id];
   if (!anim || !document.body || !document.body.appendChild) return;
@@ -2547,6 +2564,13 @@ if (btnChatSend) btnChatSend.addEventListener("click", sendChat);
 const chatInput = document.querySelector("#chat-input");
 if (chatInput) chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendChat();
+});
+const btnAnimOpen = document.querySelector("#btn-anim-open");
+if (btnAnimOpen) btnAnimOpen.addEventListener("click", () => {
+  const box = document.querySelector("#anim-picker");
+  if (!box) return;
+  renderAnimPicker();
+  box.classList.toggle("hidden");
 });
 const btnShopSide = document.querySelector("#btn-shop-side");
 if (btnShopSide) btnShopSide.addEventListener("click", () => openShopOverlay(false));

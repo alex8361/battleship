@@ -750,3 +750,9 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
 .anim-stage--snow .anim-part--3 { font-size: 80px; left: 52%; top: -10vh; animation-delay: .55s; }
 .anim-stage--snow .anim-part--4 { font-size: 60px; left: 72%; top: -10vh; animation-delay: .15s; }
 .anim-stage--snow .anim-part--5 { font-size: 68px; left: 88%; top: -10vh; animation-delay: .45s; }
+
+.chat-row { display: flex; gap: 8px; }
+.chat-row input { flex: 1; min-width: 0; }
+#btn-anim-open { flex: 0 0 auto; font-size: 20px; padding: 8px 12px; }
+.anim-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.anim-pick-btn { flex: 1 1 44%; padding: 10px 8px; font-size: 14px; }

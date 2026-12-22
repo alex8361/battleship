@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=46" />
+<link rel="stylesheet" href="style.css?v=47" />
 </head>
 <body>
 
@@ -158,8 +158,10 @@
         <ul id="chat-log" class="chat-log"></ul>
         <div class="chat-row">
           <input id="chat-input" type="text" maxlength="200" placeholder="Message your opponent…" autocomplete="off" />
+          <button id="btn-anim-open" class="btn" title="Send an animation">🎬</button>
           <button id="btn-chat-send" class="btn btn-primary">Send</button>
         </div>
+        <div id="anim-picker" class="anim-picker hidden"></div>
       </div>
 
       <div class="panel panel--log">
@@ -180,6 +182,6 @@
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=46"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>
