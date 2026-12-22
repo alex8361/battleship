@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=34" />
+<link rel="stylesheet" href="style.css?v=35" />
 </head>
 <body>
 
@@ -23,6 +23,17 @@
     <div class="landing-actions">
       <button id="btn-create" class="btn btn-primary">Create a game</button>
       <button id="btn-join" class="btn">Join a game</button>
+      <button id="btn-computer" class="btn">🤖 Play vs Computer</button>
+    </div>
+
+    <div id="computer-box" class="join-box hidden">
+      <p class="lobby-hint">How good should the computer be?</p>
+      <div class="landing-actions">
+        <button class="btn" data-level="easy">😊 Easy</button>
+        <button class="btn" data-level="normal">😐 Normal</button>
+        <button class="btn" data-level="hard">😈 Hard</button>
+      </div>
+      <p class="lobby-hint">Win coins: Easy 10 · Normal 25 · Hard 50</p>
     </div>
 
     <div id="join-box" class="join-box hidden">
@@ -166,6 +177,6 @@
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=34"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>

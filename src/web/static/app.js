@@ -58,6 +58,7 @@ const STATE = {
   unlitCells: new Set(),      // "own:r,c"/"enemy:r,c" hit but fire not lit yet
   impactAt: 0,                // when our fired weapon lands (camera timing)
   opponentCountry: "us",
+  vsComputer: null,      // null | "easy" | "normal" | "hard"
   opponentFlagDesign: null,
   // PeerJS plumbing
   peer: null,
@@ -77,7 +78,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v34";
+const BUILD = "v35";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -323,6 +324,157 @@ function tryRandomFleet() {
   return out;
 }
 
+/* --------------------- Play vs Computer (AI) --------------------- *
+ * The computer is a local opponent: send() routes our messages to
+ * aiReceive() instead of PeerJS, and the AI answers through the same
+ * handleMessage() a human opponent would use. Levels:
+ *   easy   - fires at random, ignores hits
+ *   normal - hunts on a checkerboard, targets around hits
+ *   hard   - probability-density targeting (counts every placement)   */
+const AI = { fleet: [], hits: {}, shots: new Map(), unsunkHits: new Set(),
+             sunkShips: new Set(), timer: null };
+function aiNewFleet() {
+  AI.fleet = randomFleetSpecs();
+  AI.hits = {}; AI.shots = new Map(); AI.unsunkHits = new Set();
+  AI.sunkShips = new Set();
+  if (AI.timer) { clearTimeout(AI.timer); AI.timer = null; }
+}
+function startVsComputer(level) {
+  destroyPeer();
+  STATE.vsComputer = level;
+  STATE.name = els.name.value.trim() || "Sailor";
+  STATE.isHost = true;
+  STATE.room = null;
+  STATE.opponentName = "Computer · " + level[0].toUpperCase() + level.slice(1);
+  STATE.opponentCountry = COUNTRIES[Math.floor(Math.random() * COUNTRIES.length)].id;
+  STATE.opponentFlagDesign = null;
+  STATE.log = [];
+  STATE.disconnected = false;
+  aiNewFleet();
+  resetRound(1);
+  STATE.opponentReady = true;
+  addLog("🤖 Playing vs " + STATE.opponentName + ". Place your fleet, then Ready!");
+  showScreen("game");
+  render();
+}
+function aiReceive(msg) {
+  if (!msg || typeof msg.type !== "string") return;
+  if (msg.type === "shot") {
+    const { r, c } = msg;
+    let outcome = "miss", shipName = null, cells = [];
+    for (const spec of AI.fleet) {
+      const def = FLEET.find((f) => f.name === spec.name);
+      const sc = shipCells(spec.name, def.length, spec.row, spec.col, spec.orientation);
+      if (sc.some(([rr, cc]) => rr === r && cc === c)) {
+        AI.hits[spec.name] = (AI.hits[spec.name] || 0) + 1;
+        shipName = spec.name;
+        if (AI.hits[spec.name] >= def.length) { outcome = "sink"; cells = sc; }
+        else outcome = "hit";
+        break;
+      }
+    }
+    const round = STATE.round;
+    setTimeout(() => {
+      if (!STATE.vsComputer || STATE.round !== round) return;
+      handleMessage({ type: "result", r, c, outcome, shipName, cells, round });
+      if (AI.fleet.every((s) => (AI.hits[s.name] || 0) >=
+          FLEET.find((f) => f.name === s.name).length)) {
+        setTimeout(() => handleMessage({ type: "game_over" }), 600);
+      } else {
+        // Let the firing camera finish before the computer shoots back.
+        AI.timer = setTimeout(aiFire, 3000);
+      }
+    }, 350);
+  } else if (msg.type === "result") {
+    // Result of the computer's own shot at us.
+    AI.shots.set(msg.r + "," + msg.c, msg.outcome);
+    if (msg.outcome === "hit") AI.unsunkHits.add(msg.r + "," + msg.c);
+    if (msg.outcome === "sink") {
+      if (msg.shipName) AI.sunkShips.add(msg.shipName);
+      (msg.cells || []).forEach(([r, c]) => AI.unsunkHits.delete(r + "," + c));
+    }
+  } else if (msg.type === "rematch") {
+    aiNewFleet();
+    setTimeout(() => {
+      STATE.opponentReady = true;
+      addLog("🤖 " + STATE.opponentName + " is ready.");
+      render();
+    }, 400);
+  } else if (msg.type === "chat") {
+    const lines = ["Nice shot! 🎯", "Hmm, calculating… 🤖", "You can't hide forever!",
+                   "Beep boop. Your move.", "That was luck! 😤"];
+    setTimeout(() => handleMessage({ type: "chat",
+      text: lines[Math.floor(Math.random() * lines.length)] }), 900);
+  } else if (msg.type === "emoji" || msg.type === "anim") {
+    setTimeout(() => handleMessage({ type: "emoji", emoji: "🤖" }), 900);
+  }
+}
+function aiPickTarget() {
+  const open = [];
+  for (let r = 0; r < BOARD_SIZE; r++)
+    for (let c = 0; c < BOARD_SIZE; c++)
+      if (!AI.shots.has(r + "," + c)) open.push([r, c]);
+  if (!open.length) return null;
+  const level = STATE.vsComputer;
+  const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  if (level === "easy") return rand(open);
+  const hits = [...AI.unsunkHits].map((k) => k.split(",").map(Number));
+  if (level === "normal") {
+    if (hits.length) {
+      // Extend a line of 2+ hits, else probe neighbours.
+      const cand = [];
+      for (const [r, c] of hits)
+        for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (inBounds(nr, nc) && !AI.shots.has(nr + "," + nc)) {
+            const beyond = AI.unsunkHits.has((r - dr) + "," + (c - dc));
+            cand.push({ cell: [nr, nc], w: beyond ? 3 : 1 });
+          }
+        }
+      if (cand.length) {
+        const pool = cand.flatMap((x) => Array(x.w).fill(x.cell));
+        return rand(pool);
+      }
+    }
+    const checker = open.filter(([r, c]) => (r + c) % 2 === 0);
+    return rand(checker.length ? checker : open);
+  }
+  // hard: probability density over remaining ships
+  const score = new Map();
+  const blocked = (r, c) => {
+    const v = AI.shots.get(r + "," + c);
+    return v === "miss" || v === "sink";
+  };
+  for (const def of FLEET) {
+    if (AI.sunkShips.has(def.name)) continue;
+    for (const orient of ["horizontal", "vertical"])
+      for (let r = 0; r < BOARD_SIZE; r++)
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const cells = shipCells(def.name, def.length, r, c, orient);
+          if (!cells.every(([rr, cc]) => inBounds(rr, cc) && !blocked(rr, cc))) continue;
+          const cover = cells.filter(([rr, cc]) => AI.unsunkHits.has(rr + "," + cc)).length;
+          if (hits.length && cover === 0) continue;
+          const w = 1 + cover * cover * 10;
+          for (const [rr, cc] of cells)
+            if (!AI.shots.has(rr + "," + cc))
+              score.set(rr + "," + cc, (score.get(rr + "," + cc) || 0) + w);
+        }
+  }
+  let best = -1; const bestCells = [];
+  for (const [key, v] of score) {
+    if (v > best) { best = v; bestCells.length = 0; bestCells.push(key); }
+    else if (v === best) bestCells.push(key);
+  }
+  if (!bestCells.length) return rand(open);
+  return rand(bestCells).split(",").map(Number);
+}
+function aiFire() {
+  if (!STATE.vsComputer || STATE.phase !== "battle" || STATE.yourTurn) return;
+  const t = aiPickTarget();
+  if (!t) return;
+  handleMessage({ type: "shot", r: t[0], c: t[1], round: STATE.round });
+}
+
 /* -------------------------- Networking --------------------------- */
 
 function readRoomFromURL() {
@@ -361,6 +513,7 @@ function peerAvailable() {
 }
 
 function send(msg) {
+  if (STATE.vsComputer) { aiReceive(msg); return true; }
   if (STATE.conn && STATE.conn.open) {
     dbg("send", msg);
     STATE.conn.send(msg);
@@ -389,6 +542,13 @@ els.btnJoin.addEventListener("click", () => {
 });
 
 els.btnJoinGo.addEventListener("click", joinFromCode);
+const btnComputer = document.querySelector("#btn-computer");
+const computerBox = document.querySelector("#computer-box");
+if (btnComputer && computerBox) {
+  btnComputer.addEventListener("click", () => computerBox.classList.toggle("hidden"));
+  (computerBox.querySelectorAll ? computerBox.querySelectorAll("[data-level]") : []).forEach((b) =>
+    b.addEventListener("click", () => startVsComputer(b.dataset.level)));
+}
 els.code.addEventListener("keydown", (e) => { if (e.key === "Enter") joinFromCode(); });
 
 function joinFromCode() {
@@ -1413,8 +1573,10 @@ let coinsAwardedRound = -1;
 function awardWinCoins() {
   if (coinsAwardedRound === STATE.round) return;
   coinsAwardedRound = STATE.round;
-  setCoins(getCoins() + 50);
-  addLog("🪙 +50 coins for winning! Balance: " + getCoins());
+  const reward = STATE.vsComputer === "easy" ? 10
+    : STATE.vsComputer === "normal" ? 25 : 50;
+  setCoins(getCoins() + reward);
+  addLog("🪙 +" + reward + " coins for winning! Balance: " + getCoins());
 }
 function equippedSkin() { return loadShop().skin || null; }
 function applyOceanTheme() {
