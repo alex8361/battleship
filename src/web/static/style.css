@@ -697,3 +697,13 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
   .shop-side-btn span { font-size: 10px; }
   .board-cap { margin: 0 2px 4px; }
 }
+
+/* v45: use the whole desktop window */
+.game-grid { max-width: none; grid-template-columns: minmax(0, 1fr) 280px; }
+.board--enemy, .board--own {
+  --cell: clamp(30px, min(calc((100vw - 360px) / 10.8), calc((100vh - 200px) / 14.5)), 66px);
+}
+@media (max-width: 900px) {
+  .game-grid { grid-template-columns: 1fr; }
+  .board--enemy, .board--own { --cell: calc((100vw - 48px) / 10); }
+}
