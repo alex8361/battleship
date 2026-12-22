@@ -78,7 +78,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v36";
+const BUILD = "v37";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -417,10 +417,25 @@ function aiPickTarget() {
   if (!open.length) return null;
   const level = STATE.vsComputer;
   const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  if (level === "easy") return rand(open);
+  if (level === "easy") {
+    // Extra gentle: purely random, and if the random pick would hit,
+    // 60% of the time it "aims badly" and splashes somewhere empty.
+    const pick = rand(open);
+    const playerCells = new Set();
+    for (const f of FLEET) {
+      const p = STATE.placed[f.name];
+      if (p) for (const [rr, cc] of shipCells(f.name, f.length, p.row, p.col, p.orientation))
+        playerCells.add(rr + "," + cc);
+    }
+    if (playerCells.has(pick[0] + "," + pick[1]) && Math.random() < 0.6) {
+      const misses = open.filter(([r, c]) => !playerCells.has(r + "," + c));
+      if (misses.length) return rand(misses);
+    }
+    return pick;
+  }
   const hits = [...AI.unsunkHits].map((k) => k.split(",").map(Number));
-  if (level === "normal") {
-    if (hits.length) {
+  const normalPick = () => {
+    if (hits.length && Math.random() < 0.55) {
       // Extend a line of 2+ hits, else probe neighbours.
       const cand = [];
       for (const [r, c] of hits)
@@ -428,7 +443,7 @@ function aiPickTarget() {
           const nr = r + dr, nc = c + dc;
           if (inBounds(nr, nc) && !AI.shots.has(nr + "," + nc)) {
             const beyond = AI.unsunkHits.has((r - dr) + "," + (c - dc));
-            cand.push({ cell: [nr, nc], w: beyond ? 3 : 1 });
+            cand.push({ cell: [nr, nc], w: beyond ? 2 : 1 });
           }
         }
       if (cand.length) {
@@ -438,7 +453,11 @@ function aiPickTarget() {
     }
     const checker = open.filter(([r, c]) => (r + c) % 2 === 0);
     return rand(checker.length ? checker : open);
-  }
+  };
+  if (level === "normal") return normalPick();
+  // Hard, but not too hard: about a third of its shots are only
+  // Normal-smart instead of probability-perfect.
+  if (Math.random() < 0.35) return normalPick();
   // hard: probability density over remaining ships
   const score = new Map();
   const blocked = (r, c) => {
@@ -454,7 +473,7 @@ function aiPickTarget() {
           if (!cells.every(([rr, cc]) => inBounds(rr, cc) && !blocked(rr, cc))) continue;
           const cover = cells.filter(([rr, cc]) => AI.unsunkHits.has(rr + "," + cc)).length;
           if (hits.length && cover === 0) continue;
-          const w = 1 + cover * cover * 10;
+          const w = 1 + cover * cover * 4;
           for (const [rr, cc] of cells)
             if (!AI.shots.has(rr + "," + cc))
               score.set(rr + "," + cc, (score.get(rr + "," + cc) || 0) + w);
