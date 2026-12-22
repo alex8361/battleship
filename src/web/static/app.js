@@ -78,7 +78,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v37";
+const BUILD = "v38";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -924,6 +924,12 @@ function onShotResult(msg) {
   }
 
   STATE.enemyShots.set(r + "," + c, msg.outcome);
+  const sinking = msg.outcome === "sink";
+  const [br, bc] = ownBattleshipCell();
+  STATE.impactAt = Date.now() + (sinking
+    ? (loadShop().weapon === "weapon-laser" ? 1550 : 2550)
+    : (loadShop().weapon === "weapon-laser" ? 450 : 700));
+  launchBomb(els.ownBoard, br, bc, els.enemyBoard, r, c, true, sinking);
   const impactDelay = Math.max(0, (STATE.impactAt || 0) - Date.now());
   if (msg.outcome === "hit" || msg.outcome === "sink") {
     lightFireAfter("enemy",
@@ -1452,9 +1458,10 @@ function firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon) {
 }
 // A weapon fires out of your battleship and lands on the target cell.
 // Your own shots get the firing camera; incoming enemy shots arc in.
-function launchBomb(fromBoard, fr, fc, toBoard, tr, tc, useWeapon) {
+function launchBomb(fromBoard, fr, fc, toBoard, tr, tc, useWeapon, withCamera) {
   const weapon = useWeapon ? loadShop().weapon : null;
-  if (useWeapon && firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon)) return;
+  playLaunchSound(weapon);
+  if (useWeapon && withCamera && firingCamera(fromBoard, fr, fc, toBoard, tr, tc, weapon)) return;
   const from = cellCenter(fromBoard, fr, fc);
   const to = cellCenter(toBoard, tr, tc);
   if (!from || !to || !document.body || !document.body.appendChild) return;
@@ -1829,6 +1836,19 @@ function playShotSound(outcome) {
   }
 }
 
+function playLaunchSound(weapon) {
+  ensureAudio();
+  if (weapon === "weapon-laser" || weapon === "weapon-railgun") {
+    tone(0.4, 1600, 220, 0.16, "sawtooth");
+  } else if (weapon === "weapon-torpedo" || weapon === "weapon-shark") {
+    noiseBurst(0.5, 600, 0.2, "bandpass"); tone(0.4, 220, 80, 0.12);
+  } else {
+    // Cannon boom + shell whoosh as it leaves the battleship.
+    noiseBurst(0.35, 500, 0.55); tone(0.35, 120, 40, 0.45);
+    setTimeout(() => noiseBurst(0.6, 1400, 0.12, "bandpass"), 120);
+  }
+}
+
 /* --------------------- 3D ship artwork (SVG) --------------------- */
 // Solid-filled top-down warships. No gradient paint servers: solid fills
 // render identically everywhere and never look hollow/transparent.
@@ -2036,9 +2056,8 @@ function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
   if (STATE.enemyShots.has(r + "," + c)) return;
   STATE.awaitingResult = true;
-  STATE.impactAt = Date.now() + (loadShop().weapon === "weapon-laser" ? 1550 : 2550);
-  const [br, bc] = ownBattleshipCell();
-  launchBomb(els.ownBoard, br, bc, els.enemyBoard, r, c, true);
+  // The weapon launches when the result comes back, so the camera can
+  // follow it ONLY when the shot sinks a ship (see onShotResult).
   if (!send({ type: "shot", r, c, round: STATE.round })) {
     STATE.awaitingResult = false;
     alert("Not connected to your opponent.");
