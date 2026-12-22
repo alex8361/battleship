@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v50";
+const BUILD = "v51";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1952,10 +1952,10 @@ function applyOceanTheme() {
 }
 
 /* --------------------- Daily wheel --------------------- */
-// One spin per day for 450 coins. The 6 item prizes are picked fresh
+// One spin per day for 200 coins. The 6 item prizes are picked fresh
 // each day (seeded by the date, so they switch daily); 2 of 8 segments
 // are "Nothing". Winning an item you already own pays half its price.
-const WHEEL_COST = 450;
+const WHEEL_COST = 200;
 function todayKey() {
   const d = new Date();
   return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
