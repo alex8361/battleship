@@ -666,3 +666,8 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
 @keyframes ufo-lift { 0%,30% { transform: translateY(0) rotate(0); opacity: 1; }
   80% { transform: translateY(-34vh) rotate(24deg); opacity: 1; }
   100% { transform: translateY(-44vh) rotate(40deg); opacity: 0; } }
+
+.cell.revealed { background: radial-gradient(circle, rgba(255,215,94,.85) 0 30%, rgba(255,160,40,.45) 60%, transparent 78%); z-index: 5; }
+.cell.revealed::after { content: "👁"; font-size: 15px; }
+.special-btn:disabled { opacity: .45; }
+.special-armed { outline: 2px solid #ffd75e; }

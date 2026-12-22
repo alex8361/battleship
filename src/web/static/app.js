@@ -60,6 +60,10 @@ const STATE = {
   opponentCountry: "us",
   vsComputer: null,      // null | "easy" | "normal" | "hard"
   opponentFlagDesign: null,
+  turnCount: 0,               // shots we have fired this round
+  specialLastUsed: {},        // special id -> turnCount when last used
+  armedSpecial: null,         // special armed for our next shot
+  revealedCells: new Set(),   // enemy cells shown by Spy Satellite
   // PeerJS plumbing
   peer: null,
   conn: null,
@@ -78,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v40";
+const BUILD = "v41";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -380,6 +384,8 @@ function aiReceive(msg) {
       if (AI.fleet.every((s) => (AI.hits[s.name] || 0) >=
           FLEET.find((f) => f.name === s.name).length)) {
         setTimeout(() => handleMessage({ type: "game_over" }), 600);
+      } else if (msg.again || (msg.secondChance && outcome === "miss")) {
+        // Special attack: the player fires again, computer waits.
       } else {
         // Let the firing camera finish before the computer shoots back.
         AI.timer = setTimeout(aiFire, 3000);
@@ -400,6 +406,17 @@ function aiReceive(msg) {
       addLog("🤖 " + STATE.opponentName + " is ready.");
       render();
     }, 400);
+  } else if (msg.type === "freeze") {
+    addLog("❄️ You froze the computer — it loses its next turn!");
+  } else if (msg.type === "reveal-request") {
+    const afloat = AI.fleet.filter((s) => (AI.hits[s.name] || 0) <
+      FLEET.find((f) => f.name === s.name).length);
+    if (afloat.length) {
+      const spec = afloat[Math.floor(Math.random() * afloat.length)];
+      const def = FLEET.find((f) => f.name === spec.name);
+      setTimeout(() => handleMessage({ type: "reveal", name: spec.name,
+        cells: shipCells(spec.name, def.length, spec.row, spec.col, spec.orientation) }), 500);
+    }
   } else if (msg.type === "chat") {
     const lines = ["Nice shot! 🎯", "Hmm, calculating… 🤖", "You can't hide forever!",
                    "Beep boop. Your move.", "That was luck! 😤"];
@@ -790,6 +807,30 @@ function handleMessage(msg) {
         setMsg("The host left — the room is closed.", "err");
       }
       break;
+    case "freeze":
+      addLog("❄️ " + STATE.opponentName + " froze you — you lose your next turn!");
+      break;
+    case "reveal-request": {
+      const afloat = FLEET.filter((f) => STATE.placed[f.name] &&
+        (STATE.ownShipHits[f.name] || 0) < f.length);
+      if (afloat.length) {
+        const f = afloat[Math.floor(Math.random() * afloat.length)];
+        const p = STATE.placed[f.name];
+        send({ type: "reveal", name: f.name,
+               cells: shipCells(f.name, f.length, p.row, p.col, p.orientation) });
+        addLog("🔭 " + STATE.opponentName + "'s spy satellite found your " + f.name + "!");
+      }
+      break;
+    }
+    case "reveal":
+      if (Array.isArray(msg.cells)) {
+        for (const cell of msg.cells)
+          if (Array.isArray(cell) && inBounds(cell[0], cell[1]))
+            STATE.revealedCells.add(cell[0] + "," + cell[1]);
+        addLog("🔭 Spy Satellite found the enemy " + (msg.name || "ship") + " — marked 👁 on Enemy Waters!");
+        render();
+      }
+      break;
     case "chat":
       if (typeof msg.text === "string" && msg.text.trim()) {
         addChatMessage(STATE.opponentName || "Opponent", msg.text.slice(0, 200), false);
@@ -913,6 +954,11 @@ function onIncomingShot(msg) {
     addLog("🏆 " + STATE.opponentName + " wins! All enemy ships sunk.");
     send({ type: "game_over", winner: STATE.opponentName });
     showFlagCeremony(false);
+  } else if (msg.again || (msg.secondChance && res.outcome === "miss")) {
+    // Special attack: the shooter fires again, we stay frozen/waiting.
+    STATE.yourTurn = false;
+    addLog(msg.again ? "💥 Special attack — " + STATE.opponentName + " fires again!"
+                     : "🎯 Second Chance — " + STATE.opponentName + " fires again!");
   } else {
     // One shot per turn, then it passes to us.
     STATE.yourTurn = true;
@@ -984,8 +1030,23 @@ function onShotResult(msg) {
   } else {
     addLog(STATE.name + " hit " + label + ".");
   }
-  // Turn passes to the opponent (game_over, if we just won, follows).
-  STATE.yourTurn = false;
+  // Turn passes to the opponent, unless a special attack keeps it ours.
+  if (STATE.armedSpecial === "special-double") {
+    STATE.armedSpecial = null;
+    STATE.yourTurn = true;
+    addLog("💥 Double Strike — fire your second shot!");
+  } else if (STATE.armedSpecial === "special-freeze") {
+    STATE.armedSpecial = null;
+    STATE.yourTurn = true;
+    addLog("❄️ Opponent frozen — fire again!");
+  } else if (STATE.armedSpecial === "special-second") {
+    STATE.armedSpecial = null;
+    STATE.yourTurn = msg.outcome === "miss";
+    if (STATE.yourTurn) addLog("🎯 Second Chance — fire again!");
+  } else {
+    STATE.yourTurn = false;
+  }
+  renderSpecialBar();
   render();
 }
 
@@ -1007,6 +1068,10 @@ function resetRound(round) {
   STATE.impactAt = 0;
   STATE.enemyShipHits = {};
   STATE.enemySunkShips = {};
+  STATE.turnCount = 0;
+  STATE.specialLastUsed = {};
+  STATE.armedSpecial = null;
+  STATE.revealedCells = new Set();
   refreshChips();
   setPlaceHint("Click a cell to place your fleet. Ships can't touch.");
 }
@@ -1065,6 +1130,10 @@ function buildOwnGrid() {
 function buildEnemyGrid() {
   const grid = Array.from({ length: BOARD_SIZE },
     () => Array(BOARD_SIZE).fill("water"));
+  for (const key of STATE.revealedCells) {
+    const [r, c] = key.split(",").map(Number);
+    if (inBounds(r, c)) grid[r][c] = "revealed";
+  }
   for (const [key, outcome] of STATE.enemyShots) {
     const [r, c] = key.split(",").map(Number);
     if (inBounds(r, c)) grid[r][c] = (outcome !== "miss" && STATE.unlitCells.has("enemy:" + key)) ? outcome + "-unlit" : outcome;
@@ -1080,6 +1149,7 @@ function render() {
   showBanner(s);
   showPlacementUI(s);
   renderBoards(s);
+  renderSpecialBar();
   renderFleetStatus(s);
   renderLog(s.log || []);
 }
@@ -1243,6 +1313,51 @@ function showAnimation(id, mine) {
   setTimeout(() => { if (stage.remove) stage.remove(); }, 3400);
 }
 
+/* ------------- Special attacks (buy once, use every 10 turns) ------------- */
+const SPECIALS = {
+  "special-double": { icon: "💥", label: "Double Strike" },
+  "special-second": { icon: "🎯", label: "Second Chance" },
+  "special-freeze": { icon: "❄️", label: "Freeze" },
+  "special-spy":    { icon: "🔭", label: "Spy Satellite" },
+};
+const SPECIAL_COOLDOWN = 10;
+function specialReadyIn(id) {
+  const last = STATE.specialLastUsed[id];
+  if (last === undefined) return 0;
+  return Math.max(0, SPECIAL_COOLDOWN - (STATE.turnCount - last));
+}
+function renderSpecialBar() {
+  const bar = document.querySelector("#special-bar");
+  if (!bar) return;
+  const owned = (loadShop().owned || []).filter((id) => SPECIALS[id]);
+  bar.innerHTML = owned.length
+    ? `<span class="emoji-hint">Special:</span>` + owned.map((id) => {
+        const wait = specialReadyIn(id);
+        const armed = STATE.armedSpecial === id;
+        const usable = wait === 0 && STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult;
+        return `<button class="emoji-btn special-btn${armed ? " special-armed" : ""}" data-special="${id}" ${usable ? "" : "disabled"} title="${SPECIALS[id].label}">${SPECIALS[id].icon}${armed ? " ✓" : wait ? " ⏳" + wait : ""}</button>`;
+      }).join("")
+    : `<span class="emoji-hint">No special attacks yet — buy one in the shop</span>`;
+  if (!bar.querySelectorAll) return;
+  bar.querySelectorAll(".special-btn").forEach((btn) => {
+    btn.addEventListener("click", () => useSpecial(btn.dataset.special));
+  });
+}
+function useSpecial(id) {
+  if (!SPECIALS[id] || specialReadyIn(id) > 0) return;
+  if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
+  STATE.specialLastUsed[id] = STATE.turnCount;
+  if (id === "special-spy") {
+    addLog("🔭 Spy Satellite scanning the enemy fleet…");
+    send({ type: "reveal-request" });
+  } else {
+    STATE.armedSpecial = id;
+    if (id === "special-freeze") send({ type: "freeze" });
+    addLog(SPECIALS[id].icon + " " + SPECIALS[id].label + " armed — fire when ready!");
+  }
+  renderSpecialBar(); render();
+}
+
 /* ------------- Flag ceremony: winner rises, loser lowers ------------- */
 function flagFace(countryId, design) {
   if (countryId === "custom" && design) return flagPreviewHTML(design, true);
@@ -1349,7 +1464,7 @@ function renderCountryPicker() {
       try { localStorage.setItem("bs-country", btn.dataset.country); } catch (e) {}
       send({ type: "country", country: btn.dataset.country, flagDesign: customFlag() });
       renderCountryPicker();
-  renderEmojiBar(); renderAnimBar();
+  renderEmojiBar(); renderAnimBar(); renderSpecialBar();
       render();
     });
   });
@@ -1569,6 +1684,10 @@ const SHOP_ITEMS = [
   { id: "anim-heli",      kind: "anim", name: "🚁 Animation: Helicopter", price: 500, desc: "Send a helicopter flyby" },
   { id: "anim-volcano",   kind: "anim", name: "🌋 Animation: Volcano", price: 500, desc: "Send an erupting volcano" },
   { id: "anim-ufo",       kind: "anim", name: "🛸 Animation: UFO", price: 500, desc: "Send a UFO with a tractor beam" },
+  { id: "special-double", kind: "special", name: "💥 Special: Double Strike", price: 500, desc: "Fire at two cells in one turn (every 10 turns)" },
+  { id: "special-second", kind: "special", name: "🎯 Special: Second Chance", price: 400, desc: "If your shot misses, fire again (every 10 turns)" },
+  { id: "special-freeze", kind: "special", name: "❄️ Special: Freeze", price: 600, desc: "Freeze your opponent — they lose a turn (every 10 turns)" },
+  { id: "special-spy",    kind: "special", name: "🔭 Special: Spy Satellite", price: 700, desc: "See where one enemy ship is hiding (every 10 turns)" },
   { id: "flag-custom",    kind: "flag",   name: "🎨 Make Your Own Flag", price: 250, desc: "Design your own flag and fleet colors" },
   { id: "emoji-faces",    kind: "emoji",  name: "😀 Emoji Pack: Faces",  price: 200, desc: "10 face emojis to use in game" },
   { id: "emoji-sea",      kind: "emoji",  name: "⚓ Emoji Pack: Sea",    price: 200, desc: "10 ocean emojis to use in game" },
@@ -1733,7 +1852,7 @@ function spinWheel() {
     }
     try { localStorage.setItem("bs-wheel", JSON.stringify({ date: todayKey(), result: msg })); } catch (e) {}
     renderShop();
-    renderEmojiBar(); renderAnimBar();
+    renderEmojiBar(); renderAnimBar(); renderSpecialBar();
     render();
   }, 4400);
 }
@@ -1747,7 +1866,7 @@ function renderShop() {
     SHOP_ITEMS.map((it) => {
       const owned = (shop.owned || []).includes(it.id);
       const equipped = shop[it.kind] === it.id;
-      const label = it.kind === "anim" && owned ? "Owned ✓"
+      const label = (it.kind === "anim" || it.kind === "special") && owned ? "Owned ✓"
         : equipped ? "Equipped ✓" : owned ? "Equip" : `Buy · ${it.price} 🪙`;
       const disabled = !owned && coins < it.price ? " disabled" : "";
       return `<div class="shop-item"><div><b>${it.name}</b><br><span>${it.desc}</span></div>` +
@@ -1762,7 +1881,7 @@ function renderShop() {
       const item = SHOP_ITEMS.find((i) => i.id === btn.dataset.item);
       const shop2 = loadShop();
       shop2.owned = shop2.owned || [];
-      if (item.kind === "anim" && shop2.owned.includes(item.id)) return;
+      if ((item.kind === "anim" || item.kind === "special") && shop2.owned.includes(item.id)) return;
       if (!shop2.owned.includes(item.id)) {
         if (getCoins() < item.price) return;
         setCoins(getCoins() - item.price);
@@ -1772,7 +1891,7 @@ function renderShop() {
       saveShop(shop2);
       applyOceanTheme();
       renderShop();
-      renderEmojiBar(); renderAnimBar();
+      renderEmojiBar(); renderAnimBar(); renderSpecialBar();
       render();
     });
   });
@@ -2072,9 +2191,13 @@ function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
   if (STATE.enemyShots.has(r + "," + c)) return;
   STATE.awaitingResult = true;
+  STATE.turnCount++;
+  const again = STATE.armedSpecial === "special-double" ||
+                STATE.armedSpecial === "special-freeze";
+  const secondChance = STATE.armedSpecial === "special-second";
   // The weapon launches when the result comes back, so the camera can
   // follow it ONLY when the shot sinks a ship (see onShotResult).
-  if (!send({ type: "shot", r, c, round: STATE.round })) {
+  if (!send({ type: "shot", r, c, round: STATE.round, again, secondChance })) {
     STATE.awaitingResult = false;
     alert("Not connected to your opponent.");
     return;
