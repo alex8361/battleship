@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v41";
+const BUILD = "v42";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -558,6 +558,86 @@ function send(msg) {
   return false;
 }
 
+/* ------------- Save & resume (leaving keeps your progress) ------------- */
+function saveResume() {
+  try {
+    if (!["placing", "battle"].includes(STATE.phase)) return;
+    if (!STATE.room && !STATE.vsComputer) return;
+    localStorage.setItem("bs-resume", JSON.stringify({
+      room: STATE.room, slot: STATE.slot, name: STATE.name,
+      vsComputer: STATE.vsComputer, phase: STATE.phase, round: STATE.round,
+      placed: STATE.placed, youReady: STATE.youReady,
+      opponentReady: STATE.opponentReady, yourTurn: STATE.yourTurn,
+      ownShipHits: STATE.ownShipHits,
+      enemyShots: [...STATE.enemyShots], incomingShots: [...STATE.incomingShots],
+      enemyShipHits: STATE.enemyShipHits, enemySunkShips: STATE.enemySunkShips,
+      opponentName: STATE.opponentName, opponentCountry: STATE.opponentCountry,
+      turnCount: STATE.turnCount, specialLastUsed: STATE.specialLastUsed,
+      revealedCells: [...STATE.revealedCells], log: STATE.log.slice(-12),
+      ai: STATE.vsComputer ? { fleet: AI.fleet, hits: AI.hits,
+        shots: [...AI.shots], unsunkHits: [...AI.unsunkHits],
+        sunkShips: [...AI.sunkShips] } : null,
+      savedAt: Date.now(),
+    }));
+  } catch (e) { /* storage optional */ }
+}
+function loadResume() {
+  try {
+    const r = JSON.parse(localStorage.getItem("bs-resume") || "null");
+    if (r && Date.now() - (r.savedAt || 0) < 7 * 24 * 3600 * 1000) return r;
+  } catch (e) { /* ignore */ }
+  return null;
+}
+function clearResume() {
+  try { localStorage.removeItem("bs-resume"); } catch (e) { /* ignore */ }
+}
+function applyResume(r) {
+  STATE.room = r.room; STATE.slot = r.slot; STATE.isHost = r.slot === 0;
+  STATE.name = r.name; STATE.vsComputer = r.vsComputer;
+  STATE.phase = r.phase; STATE.round = r.round || 1;
+  STATE.placed = r.placed || {}; STATE.youReady = !!r.youReady;
+  STATE.opponentReady = !!r.opponentReady; STATE.yourTurn = !!r.yourTurn;
+  STATE.awaitingResult = false;
+  STATE.ownShipHits = r.ownShipHits || {};
+  STATE.enemyShots = new Map(r.enemyShots || []);
+  STATE.incomingShots = new Set(r.incomingShots || []);
+  STATE.enemyShipHits = r.enemyShipHits || {};
+  STATE.enemySunkShips = r.enemySunkShips || {};
+  STATE.opponentName = r.opponentName || "Opponent";
+  STATE.opponentCountry = r.opponentCountry || "us";
+  STATE.turnCount = r.turnCount || 0;
+  STATE.specialLastUsed = r.specialLastUsed || {};
+  STATE.revealedCells = new Set(r.revealedCells || []);
+  STATE.log = r.log || [];
+  STATE.winner = null; STATE.winnerIsMe = false; STATE.armedSpecial = null;
+  if (r.ai) {
+    AI.fleet = r.ai.fleet || []; AI.hits = r.ai.hits || {};
+    AI.shots = new Map(r.ai.shots || []);
+    AI.unsunkHits = new Set(r.ai.unsunkHits || []);
+    AI.sunkShips = new Set(r.ai.sunkShips || []);
+  }
+  refreshChips();
+}
+function resumeSavedGame() {
+  const r = loadResume();
+  if (!r) return;
+  applyResume(r);
+  STATE.leaving = false;
+  addLog("▶️ Game resumed — welcome back!");
+  if (r.vsComputer) {
+    showScreen("game"); render();
+    if (STATE.phase === "battle" && !STATE.yourTurn)
+      AI.timer = setTimeout(aiFire, 1500);
+  } else if (r.slot === 0) {
+    showScreen("game"); render();
+    createHost(r.name || "Host", r.room);
+  } else {
+    STATE.resuming = true;
+    showScreen("game"); render();
+    joinRoom(r.room, r.name || "Player");
+  }
+}
+
 function destroyPeer() {
   try { if (STATE.conn) STATE.conn.close(); } catch (e) { /* ignore */ }
   try { if (STATE.peer) STATE.peer.destroy(); } catch (e) { /* ignore */ }
@@ -616,7 +696,10 @@ function createHost(name, preferredCode) {
       dbg("host-open", { code });
       enterRoom(code, 0, name);
       els.lobbyCode.textContent = code;
-      showScreen("lobby");
+      if (["placing", "battle"].includes(STATE.phase)) {
+        showScreen("game"); render();
+        addLog("Waiting for " + STATE.opponentName + " to come back…");
+      } else showScreen("lobby");
     });
     peer.on("connection", (conn) => {
       dbg("host-connection", { peer: conn.peer });
@@ -665,6 +748,11 @@ function joinRoom(code, name) {
     if (settled) return;
     settled = true;
     destroyPeer();
+    if (STATE.resuming && !STATE.leaving) {
+      addLog("Host not back yet — retrying…");
+      setTimeout(() => { if (STATE.resuming && !STATE.leaving) joinRoom(code, name); }, 4000);
+      return;
+    }
     try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
     showScreen("landing");
     els.joinBox.classList.remove("hidden");
@@ -686,6 +774,7 @@ function joinRoom(code, name) {
       if (msg && msg.type === "join" && !settled) {
         settled = true;
         clearTimeout(timer);
+        STATE.resuming = false;
         enterRoom(code, 1, name);
         onOpponentJoin(msg);
       }
@@ -758,28 +847,23 @@ function handleDisconnect(conn) {
   STATE.conn = null;
   STATE.connected = false;
   STATE.awaitingResult = false;
-  STATE.yourTurn = false;
+  /* keep yourTurn so the game resumes on the same player's turn */
   dbg("disconnect", { wasConnected, isHost: STATE.isHost });
   if (!wasConnected) return; // a join attempt that never landed
+  // Leaving, closing the tab, quitting the browser or pressing Back all
+  // keep every bit of progress: wait / retry until they come back and
+  // resume exactly where the game left off.
+  saveResume();
   if (STATE.isHost) {
-    // Keep the room code alive and wait for a (new) guest.
-    addLog(STATE.opponentName + " disconnected.");
-    resetRound(1);
-    STATE.phase = "lobby";
-    STATE.opponentName = "Opponent";
-    els.lobbyCode.textContent = STATE.room;
-    showScreen("lobby");
+    addLog("📴 " + STATE.opponentName + " disconnected — progress saved, waiting for them to return…");
+    render();
   } else {
+    addLog("📴 Host disconnected — progress saved, reconnecting…");
+    STATE.resuming = true;
+    const room = STATE.room, name = STATE.name;
     destroyPeer();
-    try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
-    STATE.room = null;
-    STATE.slot = null;
-    const url = new URL(location.href);
-    url.search = "";
-    url.hash = "";
-    history.replaceState(null, "", url.toString());
-    showScreen("landing");
-    setMsg("The host disconnected — the game has ended.", "err");
+    setTimeout(() => { if (STATE.resuming && !STATE.leaving) joinRoom(room, name); }, 3000);
+    render();
   }
 }
 
@@ -794,18 +878,8 @@ function handleMessage(msg) {
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
       break;
     case "leave":
-      if (STATE.isHost) {
-        // Guest left: back to the lobby, room stays open for a new player.
-        if (STATE.conn) handleDisconnect(STATE.conn);
-      } else {
-        // Host left: the room is deleted for everyone.
-        STATE.leaving = true;
-        STATE.room = null;
-        destroyPeer();
-        try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
-        showScreen("landing");
-        setMsg("The host left — the room is closed.", "err");
-      }
+      STATE.opponentLeft = true;
+      if (STATE.conn) handleDisconnect(STATE.conn);
       break;
     case "freeze":
       addLog("❄️ " + STATE.opponentName + " froze you — you lose your next turn!");
@@ -863,7 +937,7 @@ function handleMessage(msg) {
       break;
     case "game_over":
       if (STATE.phase === "battle" || STATE.phase === "over") {
-        STATE.phase = "over";
+        STATE.phase = "over"; clearResume();
         STATE.winner = STATE.name;
         STATE.winnerIsMe = true;
         STATE.yourTurn = false;
@@ -947,7 +1021,7 @@ function onIncomingShot(msg) {
   }
 
   if (ownFleetSunk()) {
-    STATE.phase = "over";
+    STATE.phase = "over"; clearResume();
     STATE.winner = STATE.opponentName;
     STATE.winnerIsMe = false;
     STATE.yourTurn = false;
@@ -1143,6 +1217,7 @@ function buildEnemyGrid() {
 
 /* -------------------------- Rendering ---------------------------- */
 function render() {
+  saveResume();
   const s = snapshot();
   els.tbPhase.textContent = s.phase;
   updateTurnText(s);
@@ -2373,12 +2448,12 @@ if (shopOverlayEl) shopOverlayEl.addEventListener("click", (e) => {
 
 function leaveToLanding() {
   STATE.leaving = true;
-  // Tell the other player the room is closing, then unregister from the
-  // broker and forget the saved room so it is NOT restored on return.
+  STATE.resuming = false;
+  // Progress is saved first: leaving never forgets the game, and the
+  // Resume button on the landing screen continues right where you left.
+  saveResume();
   try { send({ type: "leave" }); } catch (e) { /* ignore */ }
-  STATE.room = null;
   destroyPeer();
-  try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
   const url = new URL(location.href);
   url.search = "";
   url.hash = "";
@@ -2416,9 +2491,16 @@ function init() {
   observer.observe(els.game, { attributes: true, attributeFilter: ["class"] });
 
   const q = readRoomFromURL();
-  // Exiting a room deletes it: a saved room is never restored, so
-  // coming back to the site starts fresh on the landing screen.
-  try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
+  // A saved game (left, tab closed, browser quit, back button) can be
+  // resumed with all progress intact.
+  const savedGame = loadResume();
+  const resumeBtn = document.querySelector("#btn-resume");
+  if (resumeBtn && savedGame && (!q || q === savedGame.room)) {
+    resumeBtn.classList.remove("hidden");
+    resumeBtn.textContent = "▶️ Resume game" +
+      (savedGame.vsComputer ? " vs Computer" : " · room " + savedGame.room);
+    resumeBtn.addEventListener("click", resumeSavedGame);
+  }
   // Fresh arrival on a shared ?room= link: prefill and auto-join.
   if (q) {
     els.joinBox.classList.remove("hidden");
