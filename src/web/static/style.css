@@ -767,3 +767,10 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
   .boards { padding-top: 6px; gap: 14px; }
   .topbar { position: static; }
 }
+
+/* v49: board borders never cut off on phone */
+@media (max-width: 900px) {
+  .board--enemy, .board--own { --cell: calc((100vw - 128px) / 10); }
+  .board-area { overflow: visible; }
+  .boards { overflow: visible; }
+}
