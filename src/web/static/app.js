@@ -78,7 +78,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v35";
+const BUILD = "v36";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1573,8 +1573,9 @@ let coinsAwardedRound = -1;
 function awardWinCoins() {
   if (coinsAwardedRound === STATE.round) return;
   coinsAwardedRound = STATE.round;
-  const reward = STATE.vsComputer === "easy" ? 10
-    : STATE.vsComputer === "normal" ? 25 : 50;
+  const reward = STATE.vsComputer === "easy" ? 20
+    : STATE.vsComputer === "normal" ? 35
+    : STATE.vsComputer === "hard" ? 60 : 50;
   setCoins(getCoins() + reward);
   addLog("🪙 +" + reward + " coins for winning! Balance: " + getCoins());
 }
@@ -2193,7 +2194,7 @@ if (shopOverlayEl) shopOverlayEl.addEventListener("click", (e) => {
   if (e.target === shopOverlayEl) closeShopOverlay();
 });
 
-els.btnLeave.addEventListener("click", () => {
+function leaveToLanding() {
   STATE.leaving = true;
   destroyPeer();
   try { sessionStorage.removeItem("bs"); } catch (e) { /* ignore */ }
@@ -2201,7 +2202,10 @@ els.btnLeave.addEventListener("click", () => {
   url.search = "";
   url.hash = "";
   location.href = url.toString();
-});
+}
+els.btnLeave.addEventListener("click", leaveToLanding);
+const btnLobbyLeave = document.querySelector("#btn-lobby-leave");
+if (btnLobbyLeave) btnLobbyLeave.addEventListener("click", leaveToLanding);
 
 // keyboard: R to rotate (but not while typing a name or room code)
 document.addEventListener("keydown", (e) => {
