@@ -774,3 +774,8 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
   .board-area { overflow: visible; }
   .boards { overflow: visible; }
 }
+
+/* v50: clear space between boards so captions never sit on a border */
+.boards { gap: 30px; }
+.board { margin: -16px 0; }
+@media (max-width: 900px) { .boards { gap: 24px; } .board { margin: -14px 0; } }
