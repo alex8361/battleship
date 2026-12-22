@@ -756,3 +756,14 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
 #btn-anim-open { flex: 0 0 auto; font-size: 20px; padding: 8px 12px; }
 .anim-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .anim-pick-btn { flex: 1 1 44%; padding: 10px 8px; font-size: 14px; }
+
+/* v48: boards truly equal and fully on-screen (perspective widens the
+   near edge, so leave room for it); top bar no longer overlaps captions */
+.board-figure { display: flex; flex-direction: column; align-items: center; }
+.board-cap { width: 100%; }
+@media (max-width: 900px) {
+  .board--enemy, .board--own { --cell: calc((100vw - 104px) / 10); }
+  .board { margin: -22px 0; }
+  .boards { padding-top: 6px; gap: 14px; }
+  .topbar { position: static; }
+}
