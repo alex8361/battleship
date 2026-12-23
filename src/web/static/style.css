@@ -804,3 +804,5 @@ body.mini #placement { display: none; }
 body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
 #enemy-board { transition: transform .45s ease; }
 .mini-scope .scope-hint { margin: 0 0 6px; font-size: 15px; }
+
+.cell.already-fired { cursor: not-allowed; }

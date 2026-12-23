@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v57";
+const BUILD = "v58";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -2291,6 +2291,13 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
             if (!STATE.zoomed) { STATE.scopeAt = { r, c }; STATE.zoomed = true; applyZoom(); renderScope(); }
             else { STATE.zoomed = false; applyZoom(); fire(r, c); renderScope(); }
           });
+        } else if (isEnemy && status !== "water") {
+          cell.classList.add("already-fired");
+          cell.title = coordLabel(r, c) + " — already fired";
+          cell.addEventListener("click", () => {
+            addLog("🚫 " + coordLabel(r, c) + " was already fired at — pick another cell.");
+            render();
+          });
         }
       } else {
         // own board: click to place / remove
@@ -2447,7 +2454,10 @@ function renderScope() {
 }
 function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
-  if (STATE.enemyShots.has(r + "," + c)) return;
+  if (STATE.enemyShots.has(r + "," + c)) {
+    addLog("🚫 " + coordLabel(r, c) + " was already fired at — pick another cell.");
+    return;
+  }
   STATE.awaitingResult = true;
   STATE.turnCount++;
   const again = STATE.armedSpecial === "special-double" ||
