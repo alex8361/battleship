@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=54" />
+<link rel="stylesheet" href="style.css?v=55" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -79,6 +79,7 @@
     </div>
     <div class="tb-mid" id="tb-turn">Waiting…</div>
     <div class="tb-right">
+      <button id="btn-mini" class="btn btn-ghost" title="Mini mode: enemy waters only + zoom scope">🔭 Mini</button>
       <button id="btn-leave" class="btn btn-ghost">Leave</button>
     </div>
   </header>
@@ -117,6 +118,7 @@
         <p id="place-hint" class="place-hint">Click a cell to place your fleet. Ships can't touch.</p>
       </div>
 
+      <div id="mini-scope" class="mini-scope hidden"></div>
       <div id="emoji-bar" class="emoji-bar"></div>
       <div id="anim-bar" class="emoji-bar"></div>
       <div id="special-bar" class="emoji-bar"></div>
@@ -186,7 +188,7 @@
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=54"></script>
+<script src="app.js?v=55"></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

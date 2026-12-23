@@ -779,3 +779,23 @@ body.ocean-rainbow .board { background: linear-gradient(165deg, #f28ba8, #f2b705
 .boards { gap: 30px; }
 .board { margin: -16px 0; }
 @media (max-width: 900px) { .boards { gap: 24px; } .board { margin: -14px 0; } }
+
+/* v55 mini mode: enemy waters only + zoom scope */
+body.mini .board-figure:last-of-type { display: none; }
+body.mini .side { display: none; }
+body.mini .game-grid { grid-template-columns: minmax(0,1fr); }
+body.mini #placement { display: none; }
+.mini-scope { margin: 12px auto; max-width: 420px; background: rgba(8,30,55,.85);
+  border: 2px solid #ffd75e; border-radius: 16px; padding: 12px; text-align: center; }
+.mini-scope h3 { margin: 2px 0 4px; color: #ffd75e; }
+.scope-hint { margin: 0 0 10px; font-size: 13px; opacity: .85; }
+.scope-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.scope-cell { position: relative; aspect-ratio: 1; font-size: 30px; border-radius: 10px;
+  border: 2px solid rgba(140,200,255,.5); background: linear-gradient(160deg,#1a6fb8,#0d4d86);
+  color: #fff; cursor: pointer; padding: 0; }
+.scope-cell--center { border-color: #ffd75e; box-shadow: 0 0 0 2px #ffd75e inset; }
+.scope-cell--hit, .scope-cell--sink { background: linear-gradient(160deg,#a83a1e,#6e1f0e); }
+.scope-cell--miss { background: linear-gradient(160deg,#3a5a76,#24405a); }
+.scope-cell--off { background: transparent; border-color: transparent; cursor: default; }
+.scope-cell:disabled { cursor: default; opacity: .9; }
+.scope-coord { position: absolute; top: 3px; left: 6px; font-size: 12px; font-weight: 700; opacity: .85; }

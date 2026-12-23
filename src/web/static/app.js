@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v54";
+const BUILD = "v55";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1288,6 +1288,7 @@ function buildEnemyGrid() {
 
 /* -------------------------- Rendering ---------------------------- */
 function render() {
+  if (STATE.mini) renderScope();
   saveResume();
   const s = snapshot();
   els.tbPhase.textContent = s.phase;
@@ -2285,7 +2286,10 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
       if (isEnemy) {
         cell.title = coordLabel(r, c);
         if (shootable && status === "water") {
-          cell.addEventListener("click", () => fire(r, c));
+          cell.addEventListener("click", () => {
+            if (STATE.mini) { STATE.scopeAt = { r, c }; renderScope(); }
+            else fire(r, c);
+          });
         }
       } else {
         // own board: click to place / remove
@@ -2386,6 +2390,61 @@ function showBanner(s) {
 }
 
 /* -------------------------- Firing ------------------------------- */
+/* --------------------- Mini mode + zoom scope --------------------- */
+// Mini mode: only Enemy Waters on screen, fleet auto-placed at random,
+// and a big zoom scope on the side so small-device taps can't misclick:
+// tap a cell to aim the scope, then tap the exact big cell to fire.
+function setMini(on) {
+  STATE.mini = !!on;
+  try { localStorage.setItem("bs-mini", on ? "1" : "0"); } catch (e) {}
+  if (document.body && document.body.classList) document.body.classList.toggle("mini", STATE.mini);
+  const btn = document.querySelector("#btn-mini");
+  if (btn) btn.textContent = STATE.mini ? "🖥️ Full" : "🔭 Mini";
+  if (STATE.mini && (STATE.phase === "placing" || STATE.phase === "lobby") && !STATE.youReady) {
+    STATE.placed = {};
+    for (const f of randomFleetSpecs()) STATE.placed[f.name] = {
+      row: f.row, col: f.col, orientation: f.orientation,
+    };
+    STATE.currentShip = null;
+    refreshChips(); syncPlacement();
+    if (fleetComplete()) setReady(true);
+    log("🔭 Mini mode: fleet auto-placed at random — you're ready!");
+  }
+  renderScope();
+  render();
+}
+function renderScope() {
+  const box = document.querySelector("#mini-scope");
+  if (!box) return;
+  if (!STATE.mini) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const at = STATE.scopeAt || { r: 4, c: 4 };
+  const canFire = STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult;
+  let cells = "";
+  for (let r = at.r - 2; r <= at.r + 2; r++) {
+    for (let c = at.c - 2; c <= at.c + 2; c++) {
+      if (r < 0 || c < 0 || r > 9 || c > 9) { cells += `<div class="scope-cell scope-cell--off"></div>`; continue; }
+      const st = STATE.enemyShots.get(r + "," + c) || "water";
+      const mark = st === "miss" ? "💦" : st === "hit" || st === "sink" ? "🔥" : "";
+      const center = r === at.r && c === at.c ? " scope-cell--center" : "";
+      cells += `<button class="scope-cell scope-cell--${st}${center}" data-r="${r}" data-c="${c}" ${st !== "water" ? "disabled" : ""}>` +
+        `<span class="scope-coord">${coordLabel(r, c)}</span>${mark}</button>`;
+    }
+  }
+  box.innerHTML = `<h3>🔭 Scope — ${coordLabel(at.r, at.c)}</h3>` +
+    `<p class="scope-hint">${canFire ? "Tap a big cell to fire there." : "Tap Enemy Waters to aim. Fire here on your turn."}</p>` +
+    `<div class="scope-grid">${cells}</div>`;
+  if (!box.querySelectorAll) return;
+  box.querySelectorAll(".scope-cell[data-r]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const r = +el.dataset.r, c = +el.dataset.c;
+      STATE.scopeAt = { r, c };
+      if (STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult &&
+          !STATE.enemyShots.has(r + "," + c)) fire(r, c);
+      renderScope();
+    });
+  });
+}
 function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
   if (STATE.enemyShots.has(r + "," + c)) return;
@@ -2561,6 +2620,13 @@ const chatInput = document.querySelector("#chat-input");
 if (chatInput) chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendChat();
 });
+try { STATE.mini = localStorage.getItem("bs-mini") === "1"; } catch (e) { STATE.mini = false; }
+if (STATE.mini && document.body && document.body.classList) document.body.classList.add("mini");
+const btnMini = document.querySelector("#btn-mini");
+if (btnMini) {
+  btnMini.textContent = STATE.mini ? "🖥️ Full" : "🔭 Mini";
+  btnMini.addEventListener("click", () => setMini(!STATE.mini));
+}
 const btnAnimOpen = document.querySelector("#btn-anim-open");
 if (btnAnimOpen) btnAnimOpen.addEventListener("click", () => {
   const box = document.querySelector("#anim-picker");
