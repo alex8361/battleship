@@ -799,3 +799,8 @@ body.mini #placement { display: none; }
 .scope-cell--off { background: transparent; border-color: transparent; cursor: default; }
 .scope-cell:disabled { cursor: default; opacity: .9; }
 .scope-coord { position: absolute; top: 3px; left: 6px; font-size: 12px; font-weight: 700; opacity: .85; }
+
+/* v57 mini zoom: board itself zooms, clipped by its figure */
+body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
+#enemy-board { transition: transform .45s ease; }
+.mini-scope .scope-hint { margin: 0 0 6px; font-size: 15px; }

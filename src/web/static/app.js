@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v56";
+const BUILD = "v57";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -2287,8 +2287,9 @@ function renderGrid(container, grid, isEnemy, s, shootable) {
         cell.title = coordLabel(r, c);
         if (shootable && status === "water") {
           cell.addEventListener("click", () => {
-            if (STATE.mini) { STATE.scopeAt = { r, c }; renderScope(); }
-            else fire(r, c);
+            if (!STATE.mini) { fire(r, c); return; }
+            if (!STATE.zoomed) { STATE.scopeAt = { r, c }; STATE.zoomed = true; applyZoom(); renderScope(); }
+            else { STATE.zoomed = false; applyZoom(); fire(r, c); renderScope(); }
           });
         }
       } else {
@@ -2418,37 +2419,31 @@ function autoPlaceMini() {
   if (fleetComplete()) setReady(true);
   addLog("🔭 Mini mode: fleet auto-placed at random — you're ready!");
 }
+function applyZoom() {
+  const board = els.enemyBoard;
+  if (!board || !board.style) return;
+  if (STATE.mini && STATE.zoomed && STATE.scopeAt) {
+    const x = Math.min(85, Math.max(15, (STATE.scopeAt.c + 0.5) * 10));
+    const y = Math.min(85, Math.max(15, (STATE.scopeAt.r + 0.5) * 10));
+    board.style.transformOrigin = x + "% " + y + "%";
+    board.style.transform = "rotateX(38deg) scale(2.4)";
+  } else {
+    board.style.transform = "";
+    board.style.transformOrigin = "";
+  }
+}
 function renderScope() {
   const box = document.querySelector("#mini-scope");
   if (!box) return;
-  if (!STATE.mini) { box.classList.add("hidden"); return; }
+  if (!STATE.mini) { box.classList.add("hidden"); STATE.zoomed = false; applyZoom(); return; }
   box.classList.remove("hidden");
-  const at = STATE.scopeAt || { r: 4, c: 4 };
   const canFire = STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult;
-  let cells = "";
-  for (let r = at.r - 2; r <= at.r + 2; r++) {
-    for (let c = at.c - 2; c <= at.c + 2; c++) {
-      if (r < 0 || c < 0 || r > 9 || c > 9) { cells += `<div class="scope-cell scope-cell--off"></div>`; continue; }
-      const st = STATE.enemyShots.get(r + "," + c) || "water";
-      const mark = st === "miss" ? "💦" : st === "hit" || st === "sink" ? "🔥" : "";
-      const center = r === at.r && c === at.c ? " scope-cell--center" : "";
-      cells += `<button class="scope-cell scope-cell--${st}${center}" data-r="${r}" data-c="${c}" ${st !== "water" ? "disabled" : ""}>` +
-        `<span class="scope-coord">${coordLabel(r, c)}</span>${mark}</button>`;
-    }
-  }
-  box.innerHTML = `<h3>🔭 Scope — ${coordLabel(at.r, at.c)}</h3>` +
-    `<p class="scope-hint">${canFire ? "Tap a big cell to fire there." : "Tap Enemy Waters to aim. Fire here on your turn."}</p>` +
-    `<div class="scope-grid">${cells}</div>`;
-  if (!box.querySelectorAll) return;
-  box.querySelectorAll(".scope-cell[data-r]").forEach((el) => {
-    el.addEventListener("click", () => {
-      const r = +el.dataset.r, c = +el.dataset.c;
-      STATE.scopeAt = { r, c };
-      if (STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult &&
-          !STATE.enemyShots.has(r + "," + c)) fire(r, c);
-      renderScope();
-    });
-  });
+  box.innerHTML = STATE.zoomed
+    ? `<p class="scope-hint">🔭 Zoomed in${STATE.scopeAt ? " at " + coordLabel(STATE.scopeAt.r, STATE.scopeAt.c) : ""} — tap the exact cell to fire.</p>` +
+      `<button class="btn" id="btn-zoom-out">🔍 Zoom out</button>`
+    : `<p class="scope-hint">${canFire ? "🔭 Tap an area of Enemy Waters to zoom in, then tap where to fire." : "🔭 Mini mode — tap an area to zoom in on your turn."}</p>`;
+  const out = document.querySelector("#btn-zoom-out");
+  if (out) out.addEventListener("click", () => { STATE.zoomed = false; applyZoom(); renderScope(); });
 }
 function fire(r, c) {
   if (STATE.phase !== "battle" || !STATE.yourTurn || STATE.awaitingResult) return;
