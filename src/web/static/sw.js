@@ -1,9 +1,9 @@
 // Offline support: cache the game so single-player (vs Computer) works
 // with no network after the first online visit. Network-first for pages
 // and code so new builds still arrive when online; cache is the fallback.
-const CACHE = "battleship-v53";
+const CACHE = "battleship-v54";
 const CORE = [
-  "./", "./index.html", "./app.js?v=53", "./style.css?v=53",
+  "./", "./index.html", "./app.js?v=54", "./style.css?v=54",
   "./manifest.webmanifest", "./icon.svg",
 ];
 self.addEventListener("install", (e) => {

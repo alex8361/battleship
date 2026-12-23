@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=53" />
+<link rel="stylesheet" href="style.css?v=54" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -38,7 +38,7 @@
         <button class="btn" data-level="normal">😐 Normal</button>
         <button class="btn" data-level="hard">😈 Hard</button>
       </div>
-      <p class="lobby-hint">Win coins: Easy 20 · Normal 35 · Hard 60</p>
+      <p class="lobby-hint">Win coins: Easy 20 · Normal 45 · Hard 70</p>
     </div>
 
     <div id="join-box" class="join-box hidden">
@@ -186,7 +186,7 @@
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=53"></script>
+<script src="app.js?v=54"></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v53";
+const BUILD = "v54";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1938,8 +1938,8 @@ function awardWinCoins() {
   if (coinsAwardedRound === STATE.round) return;
   coinsAwardedRound = STATE.round;
   const reward = STATE.vsComputer === "easy" ? 20
-    : STATE.vsComputer === "normal" ? 35
-    : STATE.vsComputer === "hard" ? 60 : 50;
+    : STATE.vsComputer === "normal" ? 45
+    : STATE.vsComputer === "hard" ? 70 : 50;
   setCoins(getCoins() + reward);
   addLog("🪙 +" + reward + " coins for winning! Balance: " + getCoins());
 }
