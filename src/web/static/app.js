@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v55";
+const BUILD = "v56";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1288,7 +1288,7 @@ function buildEnemyGrid() {
 
 /* -------------------------- Rendering ---------------------------- */
 function render() {
-  if (STATE.mini) renderScope();
+  if (STATE.mini) { autoPlaceMini(); renderScope(); }
   saveResume();
   const s = snapshot();
   els.tbPhase.textContent = s.phase;
@@ -2400,18 +2400,23 @@ function setMini(on) {
   if (document.body && document.body.classList) document.body.classList.toggle("mini", STATE.mini);
   const btn = document.querySelector("#btn-mini");
   if (btn) btn.textContent = STATE.mini ? "🖥️ Full" : "🔭 Mini";
-  if (STATE.mini && (STATE.phase === "placing" || STATE.phase === "lobby") && !STATE.youReady) {
-    STATE.placed = {};
-    for (const f of randomFleetSpecs()) STATE.placed[f.name] = {
-      row: f.row, col: f.col, orientation: f.orientation,
-    };
-    STATE.currentShip = null;
-    refreshChips(); syncPlacement();
-    if (fleetComplete()) setReady(true);
-    log("🔭 Mini mode: fleet auto-placed at random — you're ready!");
-  }
+  if (STATE.mini) autoPlaceMini();
   renderScope();
   render();
+}
+function autoPlaceMini() {
+  if (!STATE.mini || STATE.youReady) return;
+  if (STATE.phase !== "placing" && STATE.phase !== "lobby") return;
+  if (STATE.miniAutoRound === STATE.round && fleetComplete()) return;
+  STATE.miniAutoRound = STATE.round;
+  STATE.placed = {};
+  for (const f of randomFleetSpecs()) STATE.placed[f.name] = {
+    row: f.row, col: f.col, orientation: f.orientation,
+  };
+  STATE.currentShip = null;
+  refreshChips(); syncPlacement();
+  if (fleetComplete()) setReady(true);
+  addLog("🔭 Mini mode: fleet auto-placed at random — you're ready!");
 }
 function renderScope() {
   const box = document.querySelector("#mini-scope");
