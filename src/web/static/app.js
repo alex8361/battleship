@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v52";
+const BUILD = "v53";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1969,18 +1969,17 @@ function wheelPrizes() {
   const rand = seededRand("wheel-" + todayKey());
   const pool = SHOP_ITEMS.slice();
   const picks = [];
-  while (picks.length < 5 && pool.length) {
+  while (picks.length < 7 && pool.length) {
     picks.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]);
   }
-  // 10 segments: 5 items, 3 coin prizes (amounts vary by day), 2 Nothing.
+  // 12 segments: 7 items, 4 coin prizes (amounts vary by day), 1 Nothing.
   const coinPrizes = [100, 200, 300, 500, 750, 1000];
   const segs = picks.map((it) => ({ item: it }));
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     segs.push({ coins: coinPrizes[Math.floor(rand() * coinPrizes.length)] });
   }
-  segs.splice(Math.floor(rand() * 10), 0, { item: null });
-  segs.splice(Math.floor(rand() * 10), 0, { item: null });
-  return segs.slice(0, 10);
+  segs.splice(Math.floor(rand() * 12), 0, { item: null });
+  return segs.slice(0, 12);
 }
 function wheelState() {
   try { return JSON.parse(localStorage.getItem("bs-wheel") || "{}"); } catch (e) { return {}; }
@@ -2008,7 +2007,7 @@ function wheelHTML() {
   const disabled = spun || coins < WHEEL_COST ? " disabled" : "";
   const btnLabel = spun ? "🎡 Spun today — come back tomorrow" : `🎡 Spin · ${WHEEL_COST} 🪙`;
   return `<div class="daily-wheel"><h3>🎡 Daily Wheel</h3>` +
-    `<p class="shop-hint">One spin per day. Items and coin prizes change every day — but 2 segments win nothing!</p>` +
+    `<p class="shop-hint">One spin per day — and every spin wins <b>3 prizes</b>: where it lands plus 2 bonus prizes! Items and coin prizes change every day.</p>` +
     `<div class="wheel-wrap"><div class="wheel-pointer">▼</div>` +
     `<svg id="wheel-svg" viewBox="0 0 200 200" width="220" height="220">${wedges}<circle cx="100" cy="100" r="17" fill="#0d2138" stroke="#ffd75e" stroke-width="3"/><text x="100" y="106" font-size="15" text-anchor="middle">⚓</text></svg></div>` +
     `<button class="btn btn-primary" id="btn-wheel-spin"${disabled}>${btnLabel}</button>` +
@@ -2018,8 +2017,6 @@ function spinWheel() {
   if (wheelSpunToday() || getCoins() < WHEEL_COST) return;
   const segs = wheelPrizes();
   const idx = Math.floor(Math.random() * segs.length);
-  const prize = segs[idx].item;
-  const coinPrize = segs[idx].coins || 0;
   setCoins(getCoins() - WHEEL_COST);
   try { localStorage.setItem("bs-wheel", JSON.stringify({ date: todayKey(), result: "Spinning…" })); } catch (e) {}
   renderShop();
@@ -2034,25 +2031,24 @@ function spinWheel() {
     svg.style.transform = `rotate(${target}deg)`;
   }
   setTimeout(() => {
-    let msg;
-    if (coinPrize) {
-      setCoins(getCoins() + coinPrize);
-      msg = `🎉 You won ${coinPrize} coins!`;
-    } else if (!prize) {
-      msg = "😢 Nothing this time. Come back tomorrow!";
-    } else {
+    // Every spin wins 3 prizes: the landed segment + 2 random bonus segments.
+    const wins = [segs[idx]];
+    while (wins.length < 3) wins.push(segs[Math.floor(Math.random() * segs.length)]);
+    const parts = wins.map((seg) => {
+      if (seg.coins) { setCoins(getCoins() + seg.coins); return `${seg.coins} coins`; }
+      if (!seg.item) return "Nothing 😢";
       const shop = loadShop();
       shop.owned = shop.owned || [];
-      if (shop.owned.includes(prize.id)) {
-        const refund = Math.floor(prize.price / 2);
+      if (shop.owned.includes(seg.item.id)) {
+        const refund = Math.floor(seg.item.price / 2);
         setCoins(getCoins() + refund);
-        msg = `🎉 You won ${prize.name} — already owned, so +${refund} coins!`;
-      } else {
-        shop.owned.push(prize.id);
-        saveShop(shop);
-        msg = `🎉 You won ${prize.name} (worth ${prize.price} coins)! Equip it below.`;
+        return `${seg.item.name} (already owned, +${refund} coins)`;
       }
-    }
+      shop.owned.push(seg.item.id);
+      saveShop(shop);
+      return `${seg.item.name} (worth ${seg.item.price} coins)`;
+    });
+    const msg = `🎉 You won 3 prizes: ${parts.join(" + ")}!`;
     try { localStorage.setItem("bs-wheel", JSON.stringify({ date: todayKey(), result: msg })); } catch (e) {}
     renderShop();
     renderEmojiBar(); renderAnimBar(); renderSpecialBar();
