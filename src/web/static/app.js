@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v59";
+const BUILD = "v60";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -1400,7 +1400,7 @@ function renderEmojiBar() {
   const emojis = ownedEmojis();
   bar.innerHTML = emojis.length
     ? emojis.map((e) => `<button class="emoji-btn" data-emoji="${e}">${e}</button>`).join("")
-    : `<span class="emoji-hint">No emojis yet — buy an emoji pack in the shop (200 coins)</span>`;
+    : `<span class="emoji-hint">None yet — buy a pack in the shop (200)</span>`;
   if (!bar.querySelectorAll) return;
   bar.querySelectorAll(".emoji-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1445,9 +1445,9 @@ function renderAnimBar() {
   if (!bar) return;
   const anims = ownedAnimations();
   bar.innerHTML = anims.length
-    ? `<span class="emoji-hint">Send animation:</span>` + anims.map((id) =>
+    ? anims.map((id) =>
         `<button class="emoji-btn anim-btn" data-anim="${id}" title="${ANIMATIONS[id].label}">${ANIMATIONS[id].icon}</button>`).join("")
-    : `<span class="emoji-hint">No animations yet — buy one in the shop (500 coins)</span>`;
+    : `<span class="emoji-hint">None yet — buy one in the shop (500)</span>`;
   if (!bar.querySelectorAll) return;
   bar.querySelectorAll(".anim-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1507,13 +1507,13 @@ function renderSpecialBar() {
   if (!bar) return;
   const owned = (loadShop().owned || []).filter((id) => SPECIALS[id]);
   bar.innerHTML = owned.length
-    ? `<span class="emoji-hint">Special:</span>` + owned.map((id) => {
+    ? owned.map((id) => {
         const wait = specialReadyIn(id);
         const armed = STATE.armedSpecial === id;
         const usable = wait === 0 && STATE.phase === "battle" && STATE.yourTurn && !STATE.awaitingResult;
         return `<button class="emoji-btn special-btn${armed ? " special-armed" : ""}" data-special="${id}" ${usable ? "" : "disabled"} title="${SPECIALS[id].label}">${SPECIALS[id].icon}${armed ? " ✓" : wait ? " ⏳" + wait : ""}</button>`;
       }).join("")
-    : `<span class="emoji-hint">No special attacks yet — buy one in the shop</span>`;
+    : `<span class="emoji-hint">None yet — buy one in the shop</span>`;
   if (!bar.querySelectorAll) return;
   bar.querySelectorAll(".special-btn").forEach((btn) => {
     btn.addEventListener("click", () => useSpecial(btn.dataset.special));

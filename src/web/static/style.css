@@ -806,3 +806,20 @@ body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
 .mini-scope .scope-hint { margin: 0 0 6px; font-size: 15px; }
 
 .cell.already-fired { cursor: not-allowed; }
+
+/* v60: one effects deck (specials + animations + emojis) right under
+   Enemy Waters — no scrolling down to use the effects */
+.effects-deck { width: min(100%, 720px); margin: -8px 0; padding: 8px 10px;
+  background: rgba(8,30,55,.72); border: 1px solid rgba(140,200,255,.35);
+  border-radius: 14px; display: flex; flex-direction: column; gap: 4px; }
+.effects-row { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+.effects-label { flex: 0 0 86px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.effects-deck .emoji-bar { flex: 1; min-width: 0; margin-top: 0; min-height: 36px;
+  flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto;
+  padding: 2px; scrollbar-width: thin; }
+.effects-deck .emoji-btn { flex: 0 0 auto; font-size: 21px; padding: 3px 7px; }
+.effects-deck .emoji-hint { white-space: nowrap; }
+@media (max-width: 900px) {
+  .effects-label { flex-basis: 78px; font-size: 12px; }
+  .effects-deck { padding: 6px 8px; }
+}

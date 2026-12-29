@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=59" />
+<link rel="stylesheet" href="style.css?v=60" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -96,6 +96,16 @@
           <div id="enemy-board" class="board board--enemy"></div>
         </figure>
 
+        <div id="mini-scope" class="mini-scope hidden"></div>
+
+        <!-- All effect buttons together, right under Enemy Waters:
+             no scrolling past Your Fleet to use them -->
+        <div id="effects-deck" class="effects-deck">
+          <div class="effects-row"><span class="effects-label">💥 Specials</span><div id="special-bar" class="emoji-bar"></div></div>
+          <div class="effects-row"><span class="effects-label">🎬 Effects</span><div id="anim-bar" class="emoji-bar"></div></div>
+          <div class="effects-row"><span class="effects-label">😀 Emojis</span><div id="emoji-bar" class="emoji-bar"></div></div>
+        </div>
+
         <figure class="board-figure">
           <figcaption class="board-cap">
             <span>🛡️ Your Fleet</span>
@@ -118,10 +128,6 @@
         <p id="place-hint" class="place-hint">Click a cell to place your fleet. Ships can't touch.</p>
       </div>
 
-      <div id="mini-scope" class="mini-scope hidden"></div>
-      <div id="emoji-bar" class="emoji-bar"></div>
-      <div id="anim-bar" class="emoji-bar"></div>
-      <div id="special-bar" class="emoji-bar"></div>
       <!-- Result / banner overlay -->
       <div id="banner" class="banner hidden"></div>
     </main>
@@ -188,7 +194,7 @@
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=59"></script>
+<script src="app.js?v=60"></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
