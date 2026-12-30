@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v60";
+const BUILD = "v61";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -177,6 +177,8 @@ dbg("boot", { build: BUILD, url: location.href });
 function setMsg(text, kind) {
   els.landingMsg.textContent = text || "";
   els.landingMsg.className = "msg" + (kind ? " " + kind : "");
+  if (text && els.landingMsg.scrollIntoView)
+    try { els.landingMsg.scrollIntoView({ block: "nearest" }); } catch (e) {}
 }
 
 function escapeHtml(text) {
@@ -567,6 +569,76 @@ function genCode() {
   return code;
 }
 
+
+/* ------------- Relay transport for watch / no-WebRTC devices -------------
+   Watch browsers often have no RTCPeerConnection, so PeerJS Create/Join
+   silently did nothing there. Fallback: relay the same JSON events via
+   ntfy.sh pub/sub (WebSocket in, HTTPS POST out). The host always also
+   listens on the relay, so a watch guest can join a phone/computer host,
+   and a watch host can be joined by anyone (guest falls back to relay
+   when the PeerJS id is not found). Ship positions are still never sent. */
+const FORCE_RELAY = (() => { try {
+  return new URLSearchParams(location.search).get("transport") === "relay";
+} catch (e) { return false; } })();
+const WEBRTC_OK = typeof RTCPeerConnection !== "undefined";
+function relayTopics(code) {
+  const base = "bs-" + String(code).toLowerCase() + "-x7k2";
+  return { toHost: base + "-h", toGuest: base + "-g" };
+}
+let relaySeq = 0;
+function makeRelayConn(topicIn, topicOut, label) {
+  const handlers = { open: [], data: [], close: [], error: [] };
+  const seen = new Set();
+  const conn = {
+    peer: label, open: false, isRelay: true,
+    on(ev, fn) { if (handlers[ev]) handlers[ev].push(fn); },
+    send(obj) {
+      const body = JSON.stringify({ ...obj, _id: Date.now() + "-" + (++relaySeq) });
+      try {
+        fetch("https://ntfy.sh/" + topicOut, { method: "POST", body })
+          .catch(() => {});
+      } catch (e) { /* ignore */ }
+    },
+    close() {
+      conn.open = false;
+      try { if (conn._ws) conn._ws.close(); } catch (e) {}
+      handlers.close.forEach((fn) => fn());
+    },
+  };
+  try {
+    const ws = new WebSocket("wss://ntfy.sh/" + topicIn + "/ws");
+    conn._ws = ws;
+    ws.onopen = () => { conn.open = true; handlers.open.forEach((fn) => fn()); };
+    ws.onmessage = (ev) => {
+      try {
+        const frame = JSON.parse(ev.data);
+        if (!frame || frame.event !== "message" || !frame.message) return;
+        const msg = JSON.parse(frame.message);
+        if (!msg || typeof msg.type !== "string") return;
+        if (msg._id) { if (seen.has(msg._id)) return; seen.add(msg._id); }
+        handlers.data.forEach((fn) => fn(msg));
+      } catch (e) { /* ignore */ }
+    };
+    ws.onerror = () => handlers.error.forEach((fn) => fn(new Error("relay")));
+    ws.onclose = () => { if (conn.open) { conn.open = false; handlers.close.forEach((fn) => fn()); } };
+  } catch (e) {
+    setTimeout(() => handlers.error.forEach((fn) => fn(e)), 0);
+  }
+  return conn;
+}
+function peerUsable() { return !FORCE_RELAY && WEBRTC_OK && typeof Peer !== "undefined"; }
+let peerLibTried = false;
+function ensurePeerLib(done) {
+  if (typeof Peer !== "undefined" || peerLibTried || typeof document === "undefined"
+      || !document.createElement) return done();
+  peerLibTried = true;
+  const s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js";
+  s.onload = () => done();
+  s.onerror = () => done();
+  (document.head || document.body).appendChild(s);
+}
+
 function peerAvailable() {
   if (typeof Peer !== "undefined") return true;
   setMsg("Could not load the PeerJS library — check your connection and reload.", "err");
@@ -664,6 +736,8 @@ function resumeSavedGame() {
 }
 
 function destroyPeer() {
+  try { if (STATE.relayListener && STATE.relayListener !== STATE.conn) STATE.relayListener.close(); } catch (e) {}
+  STATE.relayListener = null;
   try { if (STATE.conn) STATE.conn.close(); } catch (e) { /* ignore */ }
   try { if (STATE.peer) STATE.peer.destroy(); } catch (e) { /* ignore */ }
   STATE.conn = null;
@@ -706,7 +780,14 @@ function joinFromCode() {
 // the public broker; a restored host (page refresh) retries the same
 // code a few times while the old registration expires.
 function createHost(name, preferredCode) {
-  if (!peerAvailable()) return;
+  if (!peerUsable()) {
+    ensurePeerLib(() => {
+      if (peerUsable()) createHost(name, preferredCode);
+      else createHostRelay(name, preferredCode);
+    });
+    setMsg("Creating room…");
+    return;
+  }
   destroyPeer();
   STATE.leaving = false;
   setMsg("Creating room…");
@@ -725,6 +806,7 @@ function createHost(name, preferredCode) {
         showScreen("game"); render();
         addLog("Waiting for " + STATE.opponentName + " to come back…");
       } else showScreen("lobby");
+      startRelayHostListener(code);
     });
     peer.on("connection", (conn) => {
       dbg("host-connection", { peer: conn.peer });
@@ -751,17 +833,89 @@ function createHost(name, preferredCode) {
         return;
       }
       if (STATE.peer === peer && !STATE.room) {
-        setMsg("Could not create a room — check your connection and try again.", "err");
+        createHostRelay(name, preferredCode);
       }
     });
   };
   attempt();
 }
 
+
+function startRelayHostListener(code) {
+  if (STATE.relayListener) return;
+  const t = relayTopics(code);
+  const conn = makeRelayConn(t.toHost, t.toGuest, "relay-guest");
+  STATE.relayListener = conn;
+  conn.on("data", (msg) => {
+    if (!STATE.isHost) return;
+    if (msg.type === "join") {
+      if (STATE.conn && STATE.conn.open && STATE.conn !== conn) return; // room full
+      if (STATE.conn !== conn) attachConnection(conn);
+      handleMessage(msg);
+    } else if (STATE.conn === conn) handleMessage(msg);
+  });
+}
+function createHostRelay(name, preferredCode) {
+  destroyPeer();
+  STATE.leaving = false;
+  const code = preferredCode || genCode();
+  setMsg("Creating room " + code + "…");
+  enterRoom(code, 0, name);
+  els.lobbyCode.textContent = code;
+  if (["placing", "battle"].includes(STATE.phase)) {
+    showScreen("game"); render();
+    addLog("Waiting for " + STATE.opponentName + " to come back…");
+  } else showScreen("lobby");
+  startRelayHostListener(code);
+}
+function joinRoomRelay(code, name, fail) {
+  destroyPeer();
+  STATE.leaving = false;
+  setMsg("Joining room " + code + "…");
+  const t = relayTopics(code);
+  const conn = makeRelayConn(t.toGuest, t.toHost, "relay-host");
+  let settled = false;
+  const hello = () => conn.send({ type: "join", name,
+    country: myCountry().id, flagDesign: customFlag() });
+  const retry = setInterval(() => { if (!settled) hello(); }, 4000);
+  const timer = setTimeout(() => {
+    if (settled) return;
+    clearInterval(retry);
+    fail("No answer from room " + code + " — is the host still waiting?");
+  }, 30000);
+  attachConnection(conn, hello);
+  conn.on("data", (msg) => {
+    if (msg && msg.type === "join" && !settled) {
+      settled = true;
+      clearInterval(retry); clearTimeout(timer);
+      STATE.resuming = false;
+      enterRoom(code, 1, name);
+      onOpponentJoin(msg);
+    }
+  });
+  conn.on("error", () => {
+    if (!settled) { clearInterval(retry); clearTimeout(timer);
+      fail("Could not connect — check your connection and try again."); }
+  });
+}
+
 // Guest: connect to the host's id and introduce ourselves. The host
 // answers with its own join event, which is what moves us to the game.
 function joinRoom(code, name) {
-  if (!peerAvailable()) return;
+  const fail0 = (text) => {
+    showScreen("landing");
+    els.joinBox.classList.remove("hidden");
+    els.code.value = code;
+    setMsg(text, "err");
+  };
+  if (!peerUsable()) {
+    ensurePeerLib(() => {
+      if (peerUsable()) joinRoom(code, name);
+      else joinRoomRelay(code, name, fail0);
+    });
+    setMsg("Joining room " + code + "…");
+    return;
+  }
   destroyPeer();
   STATE.leaving = false;
   setMsg("Joining room " + code + "…");
@@ -812,12 +966,11 @@ function joinRoom(code, name) {
   });
   peer.on("error", (err) => {
     dbg("guest-error", { type: err && err.type, code });
-    if (err && err.type === "peer-unavailable") {
+    if (!settled) {
+      // Host may be on a watch (relay only) — try the relay before failing.
       clearTimeout(timer);
-      fail("No game with that code. Check the code, or ask the host to create a new game.");
-    } else if (!settled) {
-      clearTimeout(timer);
-      fail("Could not connect — check your connection and try again.");
+      settled = true;
+      joinRoomRelay(code, name, fail);
     }
   });
 }
@@ -901,6 +1054,8 @@ function handleMessage(msg) {
     case "join":
       // Guest side is settled in joinRoom; here only the host acts.
       if (STATE.isHost && !STATE.connected) onOpponentJoin(msg);
+      else if (STATE.isHost) send({ type: "join", name: STATE.name,
+        round: STATE.round, country: myCountry().id, flagDesign: customFlag() });
       break;
     case "leave":
       STATE.opponentLeft = true;
@@ -2631,6 +2786,7 @@ if (chatInput) chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendChat();
 });
 try { STATE.mini = localStorage.getItem("bs-mini") === "1"; } catch (e) { STATE.mini = false; }
+try { if (window.innerWidth && window.innerWidth <= 340) STATE.mini = true; } catch (e) {}
 if (STATE.mini && document.body && document.body.classList) document.body.classList.add("mini");
 const btnMini = document.querySelector("#btn-mini");
 if (btnMini) {

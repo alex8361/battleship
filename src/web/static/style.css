@@ -823,3 +823,22 @@ body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
   .effects-label { flex-basis: 78px; font-size: 12px; }
   .effects-deck { padding: 6px 8px; }
 }
+
+/* v61: watch-sized screens — big stacked buttons, board fits, no side rails */
+@media (max-width: 340px) {
+  #landing, #lobby { padding: 6px; align-items: flex-start; }
+  .landing-card, .lobby-card { padding: 12px 10px; border-radius: 14px; }
+  .title { font-size: 20px; }
+  .subtitle { font-size: 12px; margin-bottom: 12px; }
+  .landing-actions { flex-direction: column; }
+  .btn { padding: 14px 10px; font-size: 16px; width: 100%; }
+  .shop-side-btn { display: none; }
+  .lobby-code { font-size: 40px; letter-spacing: 6px; }
+  .topbar { padding: 6px 8px; }
+  .tb-title { display: none; }
+  .board--enemy, .board--own { --cell: calc((100vw - 34px) / 10); }
+  .board { margin: -8px 0; }
+  .boards { gap: 10px; }
+  .effects-label { flex-basis: 58px; font-size: 11px; }
+  .game-grid { padding: 4px; }
+}
