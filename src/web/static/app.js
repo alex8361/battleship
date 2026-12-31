@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v61";
+const BUILD = "v62";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -586,44 +586,113 @@ function relayTopics(code) {
   return { toHost: base + "-h", toGuest: base + "-g" };
 }
 let relaySeq = 0;
+/* Minimal MQTT 3.1.1 client over WebSocket to public brokers.
+   (ntfy.sh blocks publishing from other websites, so it cannot relay.)
+   Connect to several brokers at once, publish to all, dedupe by _id:
+   both players just need one broker in common. */
+const RELAY_BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://test.mosquitto.org:8081/mqtt",
+];
+function mqttStr(s) {
+  const b = new TextEncoder().encode(s);
+  return [b.length >> 8, b.length & 255, ...b];
+}
+function mqttPacket(type, body) {
+  const out = [type];
+  let len = body.length;
+  do { let d = len % 128; len = Math.floor(len / 128);
+    if (len > 0) d |= 128; out.push(d); } while (len > 0);
+  return new Uint8Array([...out, ...body]);
+}
 function makeRelayConn(topicIn, topicOut, label) {
   const handlers = { open: [], data: [], close: [], error: [] };
   const seen = new Set();
+  const sockets = [];
+  const queue = [];
+  let opened = false, closed = false;
   const conn = {
     peer: label, open: false, isRelay: true,
     on(ev, fn) { if (handlers[ev]) handlers[ev].push(fn); },
     send(obj) {
-      const body = JSON.stringify({ ...obj, _id: Date.now() + "-" + (++relaySeq) });
-      try {
-        fetch("https://ntfy.sh/" + topicOut, { method: "POST", body })
-          .catch(() => {});
-      } catch (e) { /* ignore */ }
+      const payload = JSON.stringify({ ...obj, _id: Date.now() + "-" + (++relaySeq) });
+      const pkt = mqttPacket(0x30, [...mqttStr(topicOut),
+        ...new TextEncoder().encode(payload)]);
+      let sent = false;
+      for (const s of sockets) if (s.ready) { try { s.ws.send(pkt); sent = true; } catch (e) {} }
+      if (!sent) queue.push(pkt);
     },
     close() {
-      conn.open = false;
-      try { if (conn._ws) conn._ws.close(); } catch (e) {}
+      if (closed) return; closed = true; conn.open = false;
+      for (const s of sockets) {
+        try { s.ws.send(new Uint8Array([0xe0, 0])); } catch (e) {}
+        try { s.ws.close(); } catch (e) {}
+      }
       handlers.close.forEach((fn) => fn());
     },
   };
-  try {
-    const ws = new WebSocket("wss://ntfy.sh/" + topicIn + "/ws");
-    conn._ws = ws;
-    ws.onopen = () => { conn.open = true; handlers.open.forEach((fn) => fn()); };
-    ws.onmessage = (ev) => {
-      try {
-        const frame = JSON.parse(ev.data);
-        if (!frame || frame.event !== "message" || !frame.message) return;
-        const msg = JSON.parse(frame.message);
-        if (!msg || typeof msg.type !== "string") return;
-        if (msg._id) { if (seen.has(msg._id)) return; seen.add(msg._id); }
-        handlers.data.forEach((fn) => fn(msg));
-      } catch (e) { /* ignore */ }
+  const emitData = (bytes) => {
+    try {
+      const msg = JSON.parse(new TextDecoder().decode(bytes));
+      if (!msg || typeof msg.type !== "string") return;
+      if (msg._id) { if (seen.has(msg._id)) return; seen.add(msg._id); }
+      handlers.data.forEach((fn) => fn(msg));
+    } catch (e) { /* ignore */ }
+  };
+  for (const url of RELAY_BROKERS) {
+    let ws;
+    try { ws = new WebSocket(url, "mqtt"); } catch (e) { continue; }
+    ws.binaryType = "arraybuffer";
+    const s = { ws, ready: false, buf: new Uint8Array(0) };
+    sockets.push(s);
+    ws.onopen = () => {
+      const cid = "bs-" + Math.random().toString(36).slice(2, 12);
+      ws.send(mqttPacket(0x10, [...mqttStr("MQTT"), 4, 2, 0, 60, ...mqttStr(cid)]));
     };
-    ws.onerror = () => handlers.error.forEach((fn) => fn(new Error("relay")));
-    ws.onclose = () => { if (conn.open) { conn.open = false; handlers.close.forEach((fn) => fn()); } };
-  } catch (e) {
-    setTimeout(() => handlers.error.forEach((fn) => fn(e)), 0);
+    ws.onmessage = (ev) => {
+      const chunk = new Uint8Array(ev.data);
+      const buf = new Uint8Array(s.buf.length + chunk.length);
+      buf.set(s.buf); buf.set(chunk, s.buf.length);
+      s.buf = buf;
+      for (;;) {
+        if (s.buf.length < 2) return;
+        let len = 0, mult = 1, i = 1;
+        for (;;) {
+          if (i >= s.buf.length) return;
+          const d = s.buf[i++]; len += (d & 127) * mult; mult *= 128;
+          if (!(d & 128)) break;
+        }
+        if (s.buf.length < i + len) return;
+        const type = s.buf[0] >> 4;
+        const body = s.buf.slice(i, i + len);
+        s.buf = s.buf.slice(i + len);
+        if (type === 2) {           // CONNACK -> subscribe
+          ws.send(mqttPacket(0x82, [0, 1, ...mqttStr(topicIn), 0]));
+        } else if (type === 9) {    // SUBACK -> ready
+          s.ready = true;
+          if (!opened) { opened = true; conn.open = true;
+            handlers.open.forEach((fn) => fn()); }
+          while (queue.length) { try { ws.send(queue.shift()); } catch (e) {} }
+        } else if (type === 3) {    // PUBLISH
+          const tlen = (body[0] << 8) | body[1];
+          emitData(body.slice(2 + tlen));
+        }
+      }
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      s.ready = false;
+      if (!closed && sockets.every((x) => !x.ready) && opened) {
+        conn.open = false; handlers.close.forEach((fn) => fn());
+      }
+    };
+    s.ping = setInterval(() => {
+      if (s.ready) { try { ws.send(new Uint8Array([0xc0, 0])); } catch (e) {} }
+    }, 30000);
   }
+  if (!sockets.length)
+    setTimeout(() => handlers.error.forEach((fn) => fn(new Error("relay"))), 0);
   return conn;
 }
 function peerUsable() { return !FORCE_RELAY && WEBRTC_OK && typeof Peer !== "undefined"; }
@@ -970,7 +1039,13 @@ function joinRoom(code, name) {
       // Host may be on a watch (relay only) — try the relay before failing.
       clearTimeout(timer);
       settled = true;
-      joinRoomRelay(code, name, fail);
+      joinRoomRelay(code, name, (text) => {
+        destroyPeer();
+        showScreen("landing");
+        els.joinBox.classList.remove("hidden");
+        els.code.value = code;
+        setMsg(text, "err");
+      });
     }
   });
 }
