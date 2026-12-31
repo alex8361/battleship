@@ -82,7 +82,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v62";
+const BUILD = "v63";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -591,6 +591,7 @@ let relaySeq = 0;
    Connect to several brokers at once, publish to all, dedupe by _id:
    both players just need one broker in common. */
 const RELAY_BROKERS = [
+  "wss://mqtt.eclipseprojects.io:443/mqtt",
   "wss://broker.emqx.io:8084/mqtt",
   "wss://broker.hivemq.com:8884/mqtt",
   "wss://test.mosquitto.org:8081/mqtt",
@@ -647,6 +648,7 @@ function makeRelayConn(topicIn, topicOut, label) {
     const s = { ws, ready: false, buf: new Uint8Array(0) };
     sockets.push(s);
     ws.onopen = () => {
+      dbg("relay-ws-open", { url });
       const cid = "bs-" + Math.random().toString(36).slice(2, 12);
       ws.send(mqttPacket(0x10, [...mqttStr("MQTT"), 4, 2, 0, 60, ...mqttStr(cid)]));
     };
@@ -668,8 +670,10 @@ function makeRelayConn(topicIn, topicOut, label) {
         const body = s.buf.slice(i, i + len);
         s.buf = s.buf.slice(i + len);
         if (type === 2) {           // CONNACK -> subscribe
+          dbg("relay-connack", { url, rc: body[1] });
           ws.send(mqttPacket(0x82, [0, 1, ...mqttStr(topicIn), 0]));
         } else if (type === 9) {    // SUBACK -> ready
+          dbg("relay-suback", { url });
           s.ready = true;
           if (!opened) { opened = true; conn.open = true;
             handlers.open.forEach((fn) => fn()); }
@@ -680,8 +684,9 @@ function makeRelayConn(topicIn, topicOut, label) {
         }
       }
     };
-    ws.onerror = () => {};
-    ws.onclose = () => {
+    ws.onerror = () => dbg("relay-ws-error", { url });
+    ws.onclose = (ev) => {
+      dbg("relay-ws-close", { url, code: ev && ev.code });
       s.ready = false;
       if (!closed && sockets.every((x) => !x.ready) && opened) {
         conn.open = false; handlers.close.forEach((fn) => fn());
