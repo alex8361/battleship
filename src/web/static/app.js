@@ -83,7 +83,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v65";
+const BUILD = "v66";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -411,6 +411,8 @@ function offlineSend(msg) {
     offlinePanel("Tell your opponent:  " + code + "   — then take your shot.");
   } else if (msg.type === "game_over") {
     offlinePanel("Tell your opponent:  " + (STATE._offlineResultCode || "SINK") + "-WIN  🏆 They win!");
+  } else if (msg.type === "rematch") {
+    offlinePanel("Offline rematch: place your fleet, then Ready.");
   } else if (msg.type === "ready") {
     offlinePanel(STATE.phase === "battle"
       ? (STATE.yourTurn ? "Your turn — tap Enemy Waters to fire."
@@ -449,6 +451,83 @@ function offlineEnter(raw) {
     return;
   }
   offlinePanel("Enter a FIRE code (FIRE-E5) or a result code (MISS-E5 / HIT-E5 / SINK-...).");
+}
+
+/* Continue this match offline (airport -> plane): both tap Go offline
+   while still connected; then the same board/turn continues by codes.
+   If the opponent has not tapped it, a waiting page names them. */
+function offlineOverlay(html) {
+  const ov = document.querySelector("#offline-wait");
+  if (!ov) return;
+  if (!html) { ov.classList.add("hidden"); ov.innerHTML = ""; return; }
+  ov.innerHTML = html;
+  ov.classList.remove("hidden");
+}
+function activateOfflineContinuation() {
+  STATE.offlineWaiting = false;
+  STATE.offlineCode = true;
+  destroyPeer();
+  offlineOverlay(null);
+  if (STATE._offlineRematch) {
+    STATE._offlineRematch = false;
+    resetRound(STATE.round + 1);
+  }
+  STATE.opponentReady = true;
+  addLog("✈️ Now offline — same match continues by codes with " + STATE.opponentName + ".");
+  showScreen("game");
+  render();
+  if (STATE.phase === "placing") offlinePanel("Offline rematch: place your fleet, then Ready. " +
+    (STATE.isHost ? "You shoot first." : STATE.opponentName + " shoots first."));
+  else if (STATE.awaitingResult && STATE._lastShot)
+    offlinePanel("Tell your opponent:  FIRE-" + coordLabel(STATE._lastShot[0], STATE._lastShot[1]) +
+      "   — then enter the result code they give you.");
+  else if (STATE.yourTurn) offlinePanel("✈️ Offline — your turn, tap Enemy Waters to fire.");
+  else offlinePanel("✈️ Offline — " + STATE.opponentName + "'s turn. Enter their FIRE code below.");
+  saveResume();
+}
+function requestGoOffline(rematch) {
+  if (STATE.offlineCode) { if (rematch) { STATE._offlineRematch = true; activateOfflineContinuation(); } return; }
+  STATE._offlineRematch = !!rematch;
+  STATE.offlineWaiting = true;
+  const sent = send({ type: "go-offline", rematch: !!rematch });
+  offlineOverlay(
+    `<div class="offline-wait-card"><h2>✈️ Going offline…</h2>` +
+    `<p>Waiting for <b>${escapeHtml(STATE.opponentName || "your opponent")}</b> to tap ` +
+    `<b>✈️ Go offline</b> on their device.` +
+    (sent ? "" : "<br>(No connection right now — they may already be offline.)") + `</p>` +
+    `<p>Once you both tap it, this same match continues with no wifi — ` +
+    `you read short codes to each other (FIRE-E5 → HIT-E5).</p>` +
+    `<button class="btn btn-primary" id="btn-offline-anyway">Start offline anyway</button> ` +
+    `<button class="btn" id="btn-offline-cancel">Cancel</button></div>`);
+  const anyway = document.querySelector("#btn-offline-anyway");
+  if (anyway) anyway.addEventListener("click", activateOfflineContinuation);
+  const cancel = document.querySelector("#btn-offline-cancel");
+  if (cancel) cancel.addEventListener("click", () => {
+    STATE.offlineWaiting = false; STATE._offlineRematch = false; offlineOverlay(null);
+  });
+}
+function onGoOfflineRequest(msg) {
+  if (STATE.offlineCode) return;
+  if (STATE.offlineWaiting) {           // we tapped first, they tapped too
+    STATE._offlineRematch = STATE._offlineRematch || !!msg.rematch;
+    send({ type: "go-offline-ack", rematch: STATE._offlineRematch });
+    activateOfflineContinuation();
+    return;
+  }
+  offlineOverlay(
+    `<div class="offline-wait-card"><h2>✈️ Continue offline?</h2>` +
+    `<p><b>${escapeHtml(STATE.opponentName || "Your opponent")}</b> wants to continue ` +
+    `this match offline (no wifi needed — short codes read aloud).</p>` +
+    `<button class="btn btn-primary" id="btn-offline-accept">✈️ Go offline</button> ` +
+    `<button class="btn" id="btn-offline-decline">Not yet</button></div>`);
+  const accept = document.querySelector("#btn-offline-accept");
+  if (accept) accept.addEventListener("click", () => {
+    STATE._offlineRematch = !!msg.rematch;
+    send({ type: "go-offline-ack", rematch: STATE._offlineRematch });
+    activateOfflineContinuation();
+  });
+  const decline = document.querySelector("#btn-offline-decline");
+  if (decline) decline.addEventListener("click", () => offlineOverlay(null));
 }
 function aiReceive(msg) {
   if (!msg || typeof msg.type !== "string") return;
@@ -924,6 +1003,8 @@ if (btnComputer && computerBox) {
   (computerBox.querySelectorAll ? computerBox.querySelectorAll("[data-level]") : []).forEach((b) =>
     b.addEventListener("click", () => startVsComputer(b.dataset.level)));
 }
+const btnGoOffline = document.querySelector("#btn-go-offline");
+if (btnGoOffline) btnGoOffline.addEventListener("click", () => requestGoOffline(false));
 const btnOffline = document.querySelector("#btn-offline");
 const offlineBox = document.querySelector("#offline-box");
 if (btnOffline && offlineBox) {
@@ -1320,9 +1401,19 @@ function handleMessage(msg) {
         render();
       }
       break;
+    case "go-offline":
+      onGoOfflineRequest(msg);
+      break;
+    case "go-offline-ack":
+      if (STATE.offlineWaiting) {
+        STATE._offlineRematch = STATE._offlineRematch || !!msg.rematch;
+        activateOfflineContinuation();
+      }
+      break;
     case "rematch":
       if (Number.isInteger(msg.round) && msg.round > STATE.round) {
         resetRound(msg.round);
+        if (STATE.offlineCode) STATE.opponentReady = true;
         addLog("Rematch! Place your fleets.");
         showScreen("game");
         render();
@@ -1623,6 +1714,10 @@ function buildEnemyGrid() {
 
 /* -------------------------- Rendering ---------------------------- */
 function render() {
+  const goBtn = document.querySelector("#btn-go-offline");
+  if (goBtn) goBtn.classList.toggle("hidden",
+    !!STATE.vsComputer || STATE.offlineCode ||
+    !["placing", "battle", "over"].includes(STATE.phase));
   if (STATE.mini) { autoPlaceMini(); renderScope(); }
   saveResume();
   const s = snapshot();
@@ -2720,16 +2815,25 @@ function showBanner(s) {
     `<div class="banner-inner">` +
     `<p class="banner-title ${win ? "win" : "lose"}">${win ? "🏆 Victory!" : "☠ Defeat"}</p>` +
     `<p class="banner-sub">${win ? "You sank the enemy fleet!" : `${escapeHtml(s.opponent_name)} sank your fleet.`}</p>` +
-    `<button class="btn btn-primary" id="btn-again">Play again</button>` +
+    `<button class="btn btn-primary" id="btn-again">▶️ Play again</button>` +
+    (!STATE.vsComputer && !STATE.offlineCode
+      ? ` <button class="btn" id="btn-again-offline">✈️ Play again offline</button>` : "") +
     `</div>`;
   els.banner.classList.remove("hidden");
   $("#btn-again").addEventListener("click", () => {
     const round = STATE.round + 1;
     send({ type: "rematch", round });
     resetRound(round);
+    if (STATE.offlineCode) {
+      STATE.opponentReady = true;
+      offlinePanel("Offline rematch: place your fleet, then Ready. " +
+        (STATE.isHost ? "You shoot first." : STATE.opponentName + " shoots first."));
+    }
     addLog("Rematch! Place your fleets.");
     render();
   });
+  const againOffline = $("#btn-again-offline");
+  if (againOffline) againOffline.addEventListener("click", () => requestGoOffline(true));
 }
 
 /* -------------------------- Firing ------------------------------- */
@@ -2798,6 +2902,7 @@ function fire(r, c) {
     addLog("✈️ Special attacks need a connection — plain shot fired.");
   }
   STATE.awaitingResult = true;
+  STATE._lastShot = [r, c];
   STATE.turnCount++;
   const again = STATE.armedSpecial === "special-double" ||
                 STATE.armedSpecial === "special-freeze";

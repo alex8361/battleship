@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#0a1a2f" />
 <title>Battleship</title>
-<link rel="stylesheet" href="style.css?v=65" />
+<link rel="stylesheet" href="style.css?v=66" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -88,6 +88,7 @@
     </div>
     <div class="tb-mid" id="tb-turn">Waiting…</div>
     <div class="tb-right">
+      <button id="btn-go-offline" class="btn btn-ghost hidden" title="Continue this match offline, no wifi">✈️ Go offline</button>
       <button id="btn-mini" class="btn btn-ghost" title="Mini mode: enemy waters only + zoom scope">🔭 Mini</button>
       <button id="btn-leave" class="btn btn-ghost">Leave</button>
     </div>
@@ -100,6 +101,8 @@
       <button id="btn-offline-go" class="btn btn-primary">Enter</button>
     </div>
   </div>
+
+  <div id="offline-wait" class="offline-wait hidden"></div>
 
   <div class="game-grid">
     <!-- MAIN: the two boards -->
@@ -211,7 +214,7 @@
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="app.js?v=65"></script>
+<script src="app.js?v=66"></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

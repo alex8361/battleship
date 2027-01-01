@@ -856,3 +856,8 @@ body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
 .offline-code { font-weight: 700; font-size: 17px; margin-bottom: 8px; word-break: break-word; }
 .offline-row { display: flex; gap: 8px; justify-content: center; }
 .offline-row input { flex: 1; max-width: 380px; padding: 10px; border-radius: 8px; font-size: 16px; text-transform: uppercase; }
+
+.offline-wait { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: rgba(4,12,24,.82); padding: 16px; }
+.offline-wait.hidden { display: none; }
+.offline-wait-card { background: #10263f; border: 2px dashed #ffd166; border-radius: 16px; padding: 22px; max-width: 440px; text-align: center; color: #eaf4ff; }
+.offline-wait-card .btn { margin: 6px 4px 0; }
