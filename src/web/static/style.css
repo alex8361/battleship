@@ -842,3 +842,11 @@ body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
   .effects-label { flex-basis: 58px; font-size: 11px; }
   .game-grid { padding: 4px; }
 }
+
+/* v64: store hidden on home screen — only via the Shop button overlay.
+   (Opening the overlay moves #shop out of #landing, so it shows there.) */
+#landing #shop { display: none; }
+@media (max-width: 340px) {
+  .shop-side-btn { display: flex; padding: 6px 5px; font-size: 16px; }
+  .shop-side-btn span { font-size: 9px; }
+}
