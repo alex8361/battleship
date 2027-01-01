@@ -850,3 +850,9 @@ body.mini .board-figure:first-of-type { overflow: hidden; border-radius: 14px; }
   .shop-side-btn { display: flex; padding: 6px 5px; font-size: 16px; }
   .shop-side-btn span { font-size: 9px; }
 }
+
+.offline-panel { margin: 8px auto; max-width: 720px; padding: 10px 14px; border: 2px dashed #ffd166; border-radius: 12px; background: rgba(255,209,102,.08); text-align: center; }
+.offline-panel.hidden { display: none; }
+.offline-code { font-weight: 700; font-size: 17px; margin-bottom: 8px; word-break: break-word; }
+.offline-row { display: flex; gap: 8px; justify-content: center; }
+.offline-row input { flex: 1; max-width: 380px; padding: 10px; border-radius: 8px; font-size: 16px; text-transform: uppercase; }

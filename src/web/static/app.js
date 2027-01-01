@@ -58,7 +58,8 @@ const STATE = {
   unlitCells: new Set(),      // "own:r,c"/"enemy:r,c" hit but fire not lit yet
   impactAt: 0,                // when our fired weapon lands (camera timing)
   opponentCountry: "us",
-  vsComputer: null,      // null | "easy" | "normal" | "hard"
+  vsComputer: null,
+  offlineCode: false,   // plane mode: 2 devices, codes read aloud, no network      // null | "easy" | "normal" | "hard"
   opponentFlagDesign: null,
   turnCount: 0,               // shots we have fired this round
   specialLastUsed: {},        // special id -> turnCount when last used
@@ -82,7 +83,7 @@ const FLEET = [
 // Bump this whenever app.js changes so the browser fetches the new file (it is
 // loaded via app.js?v=<BUILD>) and so we can tell which code is actually
 // running from the little badge on the landing screen.
-const BUILD = "v64";
+const BUILD = "v65";
 
 // ICE servers for NAT traversal. PeerJS's defaults only offer UDP TURN,
 // which fails on networks that block UDP; the extra relays below include
@@ -352,6 +353,7 @@ function aiNewFleet() {
 }
 function startVsComputer(level) {
   destroyPeer();
+  STATE.offlineCode = false;
   STATE.vsComputer = level;
   STATE.name = els.name.value.trim() || "Sailor";
   STATE.isHost = true;
@@ -367,6 +369,86 @@ function startVsComputer(level) {
   addLog("🤖 Playing vs " + STATE.opponentName + ". Place your fleet, then Ready!");
   showScreen("game");
   render();
+}
+/* Offline 2-player (plane mode): no internet, so the two devices trade
+   short codes read aloud — FIRE-E5, then MISS-E5 / HIT-E5 / SINK-... */
+function startOffline(first) {
+  destroyPeer();
+  STATE.vsComputer = null;
+  STATE.offlineCode = true;
+  STATE.name = els.name.value.trim() || "Sailor";
+  STATE.isHost = !!first;
+  STATE.room = null;
+  STATE.opponentName = "Opponent (offline)";
+  STATE.opponentCountry = "us";
+  STATE.opponentFlagDesign = null;
+  STATE.log = [];
+  STATE.disconnected = false;
+  resetRound(1);
+  STATE.opponentReady = true;
+  addLog("✈️ Offline 2-player: both place fleets + Ready. " +
+    (first ? "You shoot first." : "Opponent shoots first — enter their FIRE code below."));
+  showScreen("game");
+  render();
+  offlinePanel("Place your fleet, then Ready. Codes appear here.");
+}
+function offlinePanel(codeText) {
+  const panel = document.querySelector("#offline-panel");
+  const code = document.querySelector("#offline-code");
+  if (panel) panel.classList.toggle("hidden", !STATE.offlineCode);
+  if (code && codeText) code.textContent = codeText;
+  if (panel && STATE.offlineCode && panel.scrollIntoView) panel.scrollIntoView({ block: "nearest" });
+}
+function offlineSend(msg) {
+  if (msg.type === "shot") {
+    offlinePanel("Tell your opponent:  FIRE-" + coordLabel(msg.r, msg.c) +
+      "   — then enter the result code they give you.");
+  } else if (msg.type === "result") {
+    let code = msg.outcome.toUpperCase() + "-" + coordLabel(msg.r, msg.c);
+    if (msg.outcome === "sink" && msg.shipName)
+      code += "-" + msg.shipName + "-" + (msg.cells || []).map(([r, c]) => coordLabel(r, c)).join("-");
+    STATE._offlineResultCode = code;
+    offlinePanel("Tell your opponent:  " + code + "   — then take your shot.");
+  } else if (msg.type === "game_over") {
+    offlinePanel("Tell your opponent:  " + (STATE._offlineResultCode || "SINK") + "-WIN  🏆 They win!");
+  } else if (msg.type === "ready") {
+    offlinePanel(STATE.phase === "battle"
+      ? (STATE.yourTurn ? "Your turn — tap Enemy Waters to fire."
+                        : "Opponent's turn — enter their FIRE code below.")
+      : "Ready! Waiting for the first FIRE code / your first shot.");
+  } else {
+    addLog("✈️ That needs a connection — not available in offline mode.");
+  }
+  return true;
+}
+function parseCoord(s) {
+  const m = /^([A-J])(10|[1-9])$/.exec(s || "");
+  return m ? [parseInt(m[2], 10) - 1, m[1].charCodeAt(0) - 65] : null;
+}
+function offlineEnter(raw) {
+  const parts = String(raw || "").toUpperCase().trim().split(/[\s-]+/).filter(Boolean);
+  if (!parts.length) return;
+  if (parts[0] === "FIRE") {
+    const rc = parseCoord(parts[1]);
+    if (!rc) { offlinePanel("That FIRE code looks wrong — example: FIRE-E5"); return; }
+    handleMessage({ type: "shot", r: rc[0], c: rc[1], round: STATE.round });
+    return;
+  }
+  if (["MISS", "HIT", "SINK"].includes(parts[0])) {
+    const rc = parseCoord(parts[1]);
+    if (!rc) { offlinePanel("That result code looks wrong — example: HIT-E5"); return; }
+    let shipName = null, cells = [];
+    if (parts[0] === "SINK") {
+      shipName = FLEET.map((f) => f.name).find((n) => n.toUpperCase() === parts[2]) || null;
+      cells = parts.slice(3).map(parseCoord).filter(Boolean);
+    }
+    handleMessage({ type: "result", r: rc[0], c: rc[1],
+      outcome: parts[0].toLowerCase(), shipName, cells, extra: [], round: STATE.round });
+    if (parts.includes("WIN")) handleMessage({ type: "game_over" });
+    else offlinePanel("Got it. Opponent's turn — enter their FIRE code when they shoot.");
+    return;
+  }
+  offlinePanel("Enter a FIRE code (FIRE-E5) or a result code (MISS-E5 / HIT-E5 / SINK-...).");
 }
 function aiReceive(msg) {
   if (!msg || typeof msg.type !== "string") return;
@@ -720,6 +802,7 @@ function peerAvailable() {
 }
 
 function send(msg) {
+  if (STATE.offlineCode) return offlineSend(msg);
   if (STATE.vsComputer) { aiReceive(msg); return true; }
   if (STATE.conn && STATE.conn.open) {
     dbg("send", msg);
@@ -733,10 +816,10 @@ function send(msg) {
 function saveResume() {
   try {
     if (!["placing", "battle"].includes(STATE.phase)) return;
-    if (!STATE.room && !STATE.vsComputer) return;
+    if (!STATE.room && !STATE.vsComputer && !STATE.offlineCode) return;
     localStorage.setItem("bs-resume", JSON.stringify({
       room: STATE.room, slot: STATE.slot, name: STATE.name,
-      vsComputer: STATE.vsComputer, phase: STATE.phase, round: STATE.round,
+      vsComputer: STATE.vsComputer, offlineCode: STATE.offlineCode, phase: STATE.phase, round: STATE.round,
       placed: STATE.placed, youReady: STATE.youReady,
       opponentReady: STATE.opponentReady, yourTurn: STATE.yourTurn,
       ownShipHits: STATE.ownShipHits,
@@ -764,7 +847,7 @@ function clearResume() {
 }
 function applyResume(r) {
   STATE.room = r.room; STATE.slot = r.slot; STATE.isHost = r.slot === 0;
-  STATE.name = r.name; STATE.vsComputer = r.vsComputer;
+  STATE.name = r.name; STATE.vsComputer = r.vsComputer; STATE.offlineCode = !!r.offlineCode;
   STATE.phase = r.phase; STATE.round = r.round || 1;
   STATE.placed = r.placed || {}; STATE.youReady = !!r.youReady;
   STATE.opponentReady = !!r.opponentReady; STATE.yourTurn = !!r.yourTurn;
@@ -795,7 +878,10 @@ function resumeSavedGame() {
   applyResume(r);
   STATE.leaving = false;
   addLog("▶️ Game resumed — welcome back!");
-  if (r.vsComputer) {
+  if (r.offlineCode) {
+    showScreen("game"); render();
+    offlinePanel("Offline game resumed — enter the next code, or fire if it's your turn.");
+  } else if (r.vsComputer) {
     showScreen("game"); render();
     if (STATE.phase === "battle" && !STATE.yourTurn)
       AI.timer = setTimeout(aiFire, 1500);
@@ -837,6 +923,20 @@ if (btnComputer && computerBox) {
   btnComputer.addEventListener("click", () => computerBox.classList.toggle("hidden"));
   (computerBox.querySelectorAll ? computerBox.querySelectorAll("[data-level]") : []).forEach((b) =>
     b.addEventListener("click", () => startVsComputer(b.dataset.level)));
+}
+const btnOffline = document.querySelector("#btn-offline");
+const offlineBox = document.querySelector("#offline-box");
+if (btnOffline && offlineBox) {
+  btnOffline.addEventListener("click", () => offlineBox.classList.toggle("hidden"));
+  (offlineBox.querySelectorAll ? offlineBox.querySelectorAll("[data-first]") : []).forEach((b) =>
+    b.addEventListener("click", () => startOffline(b.dataset.first === "me")));
+}
+const btnOfflineGo = document.querySelector("#btn-offline-go");
+const offlineInput = document.querySelector("#offline-input");
+if (btnOfflineGo && offlineInput) {
+  const go = () => { offlineEnter(offlineInput.value); offlineInput.value = ""; };
+  btnOfflineGo.addEventListener("click", go);
+  offlineInput.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
 }
 els.code.addEventListener("keydown", (e) => { if (e.key === "Enter") joinFromCode(); });
 
@@ -2692,6 +2792,10 @@ function fire(r, c) {
   if (STATE.enemyShots.has(r + "," + c)) {
     addLog("🚫 " + coordLabel(r, c) + " was already fired at — pick another cell.");
     return;
+  }
+  if (STATE.offlineCode && STATE.armedSpecial) {
+    STATE.armedSpecial = null;
+    addLog("✈️ Special attacks need a connection — plain shot fired.");
   }
   STATE.awaitingResult = true;
   STATE.turnCount++;
